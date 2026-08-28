@@ -7,6 +7,7 @@ const fsp = require('node:fs/promises');
 const scanner = require('./scanner');
 const cleaner = require('./cleaner');
 const { bytes } = require('./util');
+const { LANGUAGES, resolveSystemLocale, translate, CATALOGUES } = require('../shared/i18n');
 
 const IS_DEV = process.argv.includes('--dev');
 const ROOT = path.join(__dirname, '..', '..');
@@ -21,6 +22,8 @@ let lastScan = null;
 let sampleTimer = null;
 
 const DEFAULTS = {
+  // 'system' follows the OS locale; an explicit code pins the language.
+  language: 'system',
   autoLaunch: true,
   startMinimized: true,
   sampleMinutes: 30,
@@ -28,6 +31,15 @@ const DEFAULTS = {
   notifyFreePercent: 15,
   notificationsEnabled: true,
 };
+
+/** The language actually in use right now. */
+function activeLang() {
+  if (settings.language && settings.language !== 'system') return settings.language;
+  return resolveSystemLocale(app.getLocale() || app.getSystemLocale?.() || 'en');
+}
+
+/** Translate in the main process's current language. */
+const t = (key, vars) => translate(activeLang(), key, vars);
 
 // ------------------------------------------------------------- persistence --
 
@@ -129,26 +141,31 @@ function trayIcon(freePercent) {
 
 function buildTrayMenu() {
   const d = lastScan?.drive;
+  const pct = d && d.total ? (d.free / d.total) * 100 : 100;
   const items = [
     {
-      label: d ? `${d.letter} 可用 ${bytes(d.free)} / ${bytes(d.total)}` : 'DiskWarden',
+      label: d
+        ? t('tray.free', { letter: d.letter, size: bytes(d.free), pct: pct.toFixed(0) })
+        : t('app.name'),
       enabled: false,
     },
     {
-      label: lastScan ? `可回收 ${bytes(lastScan.totals.reclaimable)}` : '尚未掃描',
+      label: lastScan
+        ? t('tray.reclaimable', { size: bytes(lastScan.totals.reclaimable) })
+        : t('tray.notScanned'),
       enabled: false,
     },
     { type: 'separator' },
-    { label: '開啟主視窗', click: () => showWindow() },
+    { label: t('tray.open'), click: () => showWindow() },
     {
-      label: '立即重新掃描',
+      label: t('tray.rescan'),
       click: async () => {
-        await doScan();
+        await doScan({ force: true });
         showWindow();
       },
     },
     {
-      label: '快速清理（安全項目）',
+      label: t('tray.quickClean'),
       click: async () => {
         showWindow();
         win?.webContents.send('navigate', { action: 'quick-clean' });
@@ -156,7 +173,7 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: '開機時自動啟動',
+      label: t('tray.autoStart'),
       type: 'checkbox',
       checked: settings.autoLaunch,
       click: async (mi) => {
@@ -167,7 +184,7 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: '結束 DiskWarden',
+      label: t('tray.quit'),
       click: () => {
         quitting = true;
         app.quit();
@@ -183,9 +200,9 @@ function refreshTray() {
   const pct = d && d.total ? (d.free / d.total) * 100 : 100;
   tray.setImage(trayIcon(pct));
   const tip = d
-    ? `DiskWarden — ${d.letter} 可用 ${bytes(d.free)}（${pct.toFixed(0)}%）` +
-      (lastScan ? `\n可回收 ${bytes(lastScan.totals.reclaimable)}` : '')
-    : 'DiskWarden';
+    ? `${t('app.name')} — ${t('tray.free', { letter: d.letter, size: bytes(d.free), pct: pct.toFixed(0) })}` +
+      (lastScan ? `\n${t('tray.reclaimable', { size: bytes(lastScan.totals.reclaimable) })}` : '')
+    : t('app.name');
   tray.setToolTip(tip);
   tray.setContextMenu(buildTrayMenu());
 }
@@ -291,12 +308,17 @@ function maybeNotify(res) {
 
   if (pct < settings.notifyFreePercent) {
     key = `low:${Math.floor(pct)}`;
-    title = '磁碟空間偏低';
-    body = `${d.letter} 只剩 ${bytes(d.free)}（${pct.toFixed(0)}%），可回收 ${bytes(res.totals.reclaimable)}。`;
+    title = t('notif.lowTitle');
+    body = t('notif.lowBody', {
+      letter: d.letter,
+      free: bytes(d.free),
+      pct: pct.toFixed(0),
+      reclaim: bytes(res.totals.reclaimable),
+    });
   } else if (cacheGB >= settings.notifyBuildCacheGB) {
     key = `cache:${Math.floor(cacheGB / 5)}`;
-    title = 'Docker 建置快取偏大';
-    body = `建置快取已達 ${bytes(res.docker.stats.buildCache)}，可安全清除。`;
+    title = t('notif.cacheTitle');
+    body = t('notif.cacheBody', { size: bytes(res.docker.stats.buildCache) });
   }
 
   // Same condition should not nag on every sample.
@@ -347,21 +369,20 @@ ipcMain.handle('clean', async (_e, ids) => {
     batch = await cleaner.runBatch(unprivileged, send);
 
     if (elevated.length) {
-      send({ phase: 'log', message: '需要系統管理員權限，請在 UAC 視窗按「是」…' });
+      send({ phase: 'log', key: 'clean.uacPrompt' });
       const r = await cleaner.runElevatedWindows(elevated.map((i) => i.id));
       if (r.ok) {
         for (const x of r.results) {
           elevatedFreed += Number(x.freed) || 0;
           elevatedResults.push({
             id: x.id,
-            name: elevated.find((e) => e.id === x.id)?.name || x.id,
             ok: x.ok,
             freed: Number(x.freed) || 0,
-            note: x.note,
+            noteKey: x.noteKey,
           });
         }
       } else {
-        elevatedResults.push({ id: 'elevated', name: '提權項目', ok: false, freed: 0, note: r.error });
+        elevatedResults.push({ id: 'elevated', ok: false, freed: 0, noteKey: r.errorKey || 'clean.uacCancelled' });
       }
     }
   } finally {
@@ -381,10 +402,10 @@ ipcMain.handle('compact', async (_e, ids) => {
   const paths = lastScan.items
     .filter((i) => ids.includes(i.id) && i.id.startsWith('vhdx:') && i.path)
     .map((i) => i.path);
-  if (!paths.length) return { ok: false, error: '沒有可壓縮的虛擬磁碟' };
+  if (!paths.length) return { ok: false, errorKey: 'compact.noTargets' };
 
   const send = (p) => win?.webContents.send('progress', p);
-  send({ phase: 'log', message: '正在關閉 Docker 與 WSL…（需要 UAC 授權）' });
+  send({ phase: 'log', key: 'compact.stopping' });
 
   busy = true;
   let r;
@@ -393,10 +414,10 @@ ipcMain.handle('compact', async (_e, ids) => {
   } finally {
     busy = false;
   }
-  if (!r.ok) return { ok: false, error: r.error };
+  if (!r.ok) return { ok: false, errorKey: r.errorKey || 'clean.uacCancelled' };
 
   const freed = r.results.reduce((a, b) => a + (Number(b.saved) || 0), 0);
-  send({ phase: 'log', message: `壓縮完成，釋出 ${bytes(freed)}。等待 Docker 重新啟動…` });
+  send({ phase: 'log', key: 'compact.done', vars: { size: bytes(freed) } });
 
   // Give the engine and restart policies time before re-measuring.
   await new Promise((res) => setTimeout(res, 25000));
@@ -404,16 +425,25 @@ ipcMain.handle('compact', async (_e, ids) => {
   return { ok: true, freed, results: r.results, scan: after };
 });
 
-ipcMain.handle('settings:get', () => settings);
+ipcMain.handle('settings:get', () => ({
+  ...settings,
+  resolvedLang: activeLang(),
+  languages: LANGUAGES,
+}));
 ipcMain.handle('settings:set', async (_e, patch) => {
   settings = { ...settings, ...patch };
   await saveSettings();
   applyAutoLaunch();
   startSampling();
+  // The tray menu is built once with translated labels, so a language change
+  // has to rebuild it — otherwise the window switches and the tray does not.
   refreshTray();
-  return settings;
+  return { ...settings, resolvedLang: activeLang(), languages: LANGUAGES };
 });
 ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
+// The renderer keeps its own copy so it can repaint on a language switch
+// without a round-trip per string.
+ipcMain.handle('i18n:catalogues', () => CATALOGUES);
 
 // ------------------------------------------------------------------- boot ---
 

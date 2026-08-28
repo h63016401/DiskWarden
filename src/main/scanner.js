@@ -41,8 +41,9 @@ async function scanDocker() {
             items.push({
               id: 'docker.buildcache',
               group: 'docker',
-              name: 'Docker 建置快取',
-              detail: `${row.TotalCount || 0} 筆 · 下次建置會自動重建`,
+              nameKey: 'item.docker.buildcache',
+              detailKey: 'item.docker.buildcache.d',
+              detailVars: { n: row.TotalCount || 0 },
               size,
               risk: 'safe',
             });
@@ -53,8 +54,9 @@ async function scanDocker() {
             items.push({
               id: 'docker.images.unused',
               group: 'docker',
-              name: '未使用的映像',
-              detail: `${row.TotalCount || 0} 個映像中，${row.Active || 0} 個使用中`,
+              nameKey: 'item.docker.images.unused',
+              detailKey: 'item.docker.images.unused.d',
+              detailVars: { total: row.TotalCount || 0, active: row.Active || 0 },
               size: reclaim,
               risk: 'review',
             });
@@ -65,8 +67,8 @@ async function scanDocker() {
             items.push({
               id: 'docker.volumes.orphan',
               group: 'docker',
-              name: '孤兒 Volume',
-              detail: '可能含資料庫內容，刪除後無法復原',
+              nameKey: 'item.docker.volumes.orphan',
+              detailKey: 'item.docker.volumes.orphan.d',
               size: reclaim,
               risk: 'danger',
             });
@@ -75,8 +77,8 @@ async function scanDocker() {
           items.push({
             id: 'docker.containers.stopped',
             group: 'docker',
-            name: '已停止的容器',
-            detail: '僅移除容器層，映像與 Volume 保留',
+            nameKey: 'item.docker.containers.stopped',
+            detailKey: 'item.docker.containers.stopped.d',
             size: reclaim,
             risk: 'review',
           });
@@ -119,14 +121,14 @@ async function scanVhdx() {
   const localApp = process.env.LOCALAPPDATA || '';
 
   const fixed = [
-    [path.join(localApp, 'Docker', 'wsl', 'disk', 'docker_data.vhdx'), 'Docker Desktop 資料磁碟'],
-    [path.join(localApp, 'Docker', 'wsl', 'data', 'ext4.vhdx'), 'Docker Desktop 資料磁碟'],
-    [path.join(localApp, 'Docker', 'wsl', 'main', 'ext4.vhdx'), 'Docker Desktop 系統磁碟'],
+    [path.join(localApp, 'Docker', 'wsl', 'disk', 'docker_data.vhdx'), 'item.vhdx.dockerData'],
+    [path.join(localApp, 'Docker', 'wsl', 'data', 'ext4.vhdx'), 'item.vhdx.dockerData'],
+    [path.join(localApp, 'Docker', 'wsl', 'main', 'ext4.vhdx'), 'item.vhdx.dockerSystem'],
   ];
-  for (const [p, label] of fixed) {
+  for (const [p, nameKey] of fixed) {
     try {
       const st = await fsp.stat(p);
-      if (st.isFile()) targets.push({ path: p, label, size: st.size });
+      if (st.isFile()) targets.push({ path: p, nameKey, size: st.size });
     } catch {
       /* not present */
     }
@@ -147,7 +149,9 @@ async function scanVhdx() {
     if (targets.some((t) => t.path.toLowerCase() === p.toLowerCase())) continue;
     try {
       const st = await fsp.stat(p);
-      if (st.isFile()) targets.push({ path: p, label: `WSL: ${d.name}`, size: st.size });
+      if (st.isFile()) {
+        targets.push({ path: p, nameKey: 'item.vhdx.wsl', nameVars: { name: d.name }, size: st.size });
+      }
     } catch {
       /* not present */
     }
@@ -176,30 +180,31 @@ async function scanVhdx() {
   for (const t of targets) {
     let used = null;
     const isDockerData = /docker_data\.vhdx$/i.test(t.path);
-    const distroMatch = t.label.startsWith('WSL: ') ? t.label.slice(5) : null;
+    const distroName = t.nameVars?.name || null;
 
     if (isDockerData) {
       used = await usedBytes('docker-desktop', '/mnt/docker-desktop-disk');
-    } else if (distroMatch) {
-      used = await usedBytes(distroMatch, '/');
+    } else if (distroName) {
+      used = await usedBytes(distroName, '/');
     }
 
     const slack = used != null ? Math.max(0, t.size - used) : null;
     items.push({
       id: `vhdx:${t.path}`,
       group: 'vhdx',
-      name: t.label,
-      detail:
+      nameKey: t.nameKey,
+      nameVars: t.nameVars,
+      detailKey: used != null ? 'item.vhdx.d' : 'item.vhdx.dUnknown',
+      detailVars:
         used != null
-          ? `檔案 ${(t.size / 1024 ** 3).toFixed(1)} GB · 實際使用 ${(used / 1024 ** 3).toFixed(1)} GB`
-          : '需關閉 Docker/WSL 後壓縮',
+          ? { file: `${(t.size / 1024 ** 3).toFixed(1)} GB`, used: `${(used / 1024 ** 3).toFixed(1)} GB` }
+          : undefined,
       size: slack != null ? slack : 0,
       fileSize: t.size,
       usedSize: used,
       path: t.path,
       risk: 'safe',
       needsAdmin: true,
-      note: '壓縮不刪除任何資料，但需要短暫關閉 Docker 與 WSL',
     });
   }
   return items;
@@ -245,103 +250,34 @@ async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000 } = {}) {
 }
 
 const WIN_TARGETS = [
-  {
-    id: 'win.temp.user',
-    name: '使用者暫存檔',
-    dir: '%LOCALAPPDATA%\\Temp',
-    detail: '應用程式暫存，重開機後多半不再需要',
-    risk: 'safe',
-  },
-  {
-    id: 'win.temp.system',
-    name: 'Windows 系統暫存檔',
-    dir: '%SystemRoot%\\Temp',
-    detail: '系統層級暫存目錄',
-    risk: 'safe',
-  },
-  {
-    id: 'win.update',
-    name: 'Windows Update 快取',
-    dir: '%SystemRoot%\\SoftwareDistribution\\Download',
-    detail: '已安裝更新的下載檔，可安全刪除',
-    risk: 'safe',
-    needsAdmin: true,
-  },
-  {
-    id: 'win.delivery',
-    name: '傳遞最佳化快取',
-    dir: '%SystemRoot%\\SoftwareDistribution\\DeliveryOptimization',
-    detail: '更新 P2P 分享快取',
-    risk: 'safe',
-    needsAdmin: true,
-  },
+  { id: 'win.temp.user', dir: '%LOCALAPPDATA%\\Temp', risk: 'safe' },
+  { id: 'win.temp.system', dir: '%SystemRoot%\\Temp', risk: 'safe' },
+  { id: 'win.update', dir: '%SystemRoot%\\SoftwareDistribution\\Download', risk: 'safe', needsAdmin: true },
+  { id: 'win.delivery', dir: '%SystemRoot%\\SoftwareDistribution\\DeliveryOptimization', risk: 'safe', needsAdmin: true },
   {
     id: 'win.thumbs',
-    name: '縮圖快取',
     dir: '%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer',
-    detail: '檔案總管縮圖，下次瀏覽會自動重建',
     risk: 'safe',
     filter: /^(thumbcache|iconcache).*\.db$/i,
   },
-  {
-    id: 'win.crashdump',
-    name: '錯誤傾印與當機報告',
-    dir: '%LOCALAPPDATA%\\CrashDumps',
-    detail: '程式當機時產生的記憶體傾印',
-    risk: 'safe',
-  },
-  {
-    id: 'win.werreports',
-    name: 'Windows 錯誤回報',
-    dir: '%PROGRAMDATA%\\Microsoft\\Windows\\WER',
-    detail: '待送出與已封存的錯誤報告',
-    risk: 'safe',
-  },
-  {
-    id: 'win.prefetch',
-    name: 'Prefetch 快取',
-    dir: '%SystemRoot%\\Prefetch',
-    detail: '開機加速資料，刪除後前幾次啟動會略慢',
-    risk: 'review',
-    needsAdmin: true,
-  },
-  {
-    id: 'win.recyclebin',
-    name: '資源回收筒',
-    special: 'recyclebin',
-    detail: '清空後檔案無法再還原',
-    risk: 'review',
-  },
+  { id: 'win.crashdump', dir: '%LOCALAPPDATA%\\CrashDumps', risk: 'safe' },
+  { id: 'win.werreports', dir: '%PROGRAMDATA%\\Microsoft\\Windows\\WER', risk: 'safe' },
+  { id: 'win.prefetch', dir: '%SystemRoot%\\Prefetch', risk: 'review', needsAdmin: true },
+  { id: 'win.recyclebin', special: 'recyclebin', risk: 'review' },
   {
     id: 'browser.chrome',
-    name: 'Chrome 快取',
     dir: '%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Cache',
-    detail: '不影響書籤、密碼與登入狀態',
     risk: 'safe',
+    detailKey: 'item.browser.d',
   },
   {
     id: 'browser.edge',
-    name: 'Edge 快取',
     dir: '%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Cache',
-    detail: '不影響書籤、密碼與登入狀態',
     risk: 'safe',
+    detailKey: 'item.browser.d',
   },
-  {
-    id: 'win.windowsold',
-    name: '舊版 Windows 安裝檔 (Windows.old)',
-    dir: '%SystemDrive%\\Windows.old',
-    detail: '刪除後無法退回前一個 Windows 版本',
-    risk: 'danger',
-    needsAdmin: true,
-  },
-  {
-    id: 'win.hiberfil',
-    name: '休眠檔 hiberfil.sys',
-    special: 'hiberfil',
-    detail: '停用休眠才能移除，會失去快速啟動',
-    risk: 'danger',
-    needsAdmin: true,
-  },
+  { id: 'win.windowsold', dir: '%SystemDrive%\\Windows.old', risk: 'danger', needsAdmin: true },
+  { id: 'win.hiberfil', special: 'hiberfil', risk: 'danger', needsAdmin: true },
 ];
 
 async function scanWindows() {
@@ -360,7 +296,8 @@ async function scanWindows() {
           items.push({
             ...baseItem(t),
             size: Number(j.size),
-            detail: `${j.count} 個項目 · ${t.detail}`,
+            detailKey: 'item.win.recyclebin.dn',
+            detailVars: { n: j.count },
           });
         }
         continue;
@@ -386,7 +323,8 @@ async function scanWindows() {
             ...baseItem(t),
             size: Math.round((Number(j.ram) * pct) / 100),
             path: `${process.env.SystemDrive || 'C:'}\\hiberfil.sys`,
-            detail: `${t.detail}（約為實體記憶體的 ${pct}%，需提權才能精確量測）`,
+            detailKey: 'item.win.hiberfil.dPct',
+            detailVars: { pct },
           });
         }
         continue;
@@ -413,13 +351,9 @@ async function scanWindows() {
 
       const { size, files, partial } = await dirSize(dir);
       if (size > 0) {
-        items.push({
-          ...baseItem(t),
-          size,
-          path: dir,
-          files,
-          detail: partial ? `${t.detail}（大型目錄，數值為估算）` : t.detail,
-        });
+        // `partial` means the walk hit its budget, so the number is a floor.
+        // The renderer appends the estimate note to the normal description.
+        items.push({ ...baseItem(t), size, path: dir, files, partial });
       }
     } catch {
       /* a target we cannot read is simply not offered */
@@ -431,9 +365,9 @@ async function scanWindows() {
 function baseItem(t) {
   return {
     id: t.id,
-    group: t.id.startsWith('browser.') ? 'windows' : 'windows',
-    name: t.name,
-    detail: t.detail,
+    group: 'windows',
+    nameKey: `item.${t.id}`,
+    detailKey: t.detailKey || `item.${t.id}.d`,
     risk: t.risk,
     needsAdmin: Boolean(t.needsAdmin),
     size: 0,

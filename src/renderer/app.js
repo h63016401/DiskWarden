@@ -2,7 +2,57 @@
 // Renderer. No Node access here — everything goes through window.dw.
 
 const $ = (id) => document.getElementById(id);
-const state = { scan: null, selected: new Set(), settings: null, busy: false, view: 'overview' };
+const state = {
+  scan: null,
+  selected: new Set(),
+  settings: null,
+  busy: false,
+  view: 'overview',
+  lang: 'en',
+  catalogues: null,
+};
+
+/** Translate in the renderer's current language. Falls back to English, then
+ *  to the key, so a missing string is visible rather than blank. */
+function t(key, vars) {
+  const tables = state.catalogues || {};
+  let s = (tables[state.lang] || {})[key];
+  if (s === undefined) s = (tables.en || {})[key];
+  if (s === undefined) return key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
+  }
+  return s;
+}
+
+/** Resolve an item's display name/description from the keys the scanner sent.
+ *  Keeping keys (not text) on the wire is what lets a language switch repaint
+ *  instantly instead of forcing a rescan. */
+function itemName(i) {
+  return i.nameKey ? t(i.nameKey, i.nameVars) : i.name || i.id;
+}
+function itemDetail(i) {
+  if (!i.detailKey) return i.detail || '';
+  const base = t(i.detailKey, i.detailVars);
+  return i.partial ? t('detail.partial', { base }) : base;
+}
+
+/** Apply every data-i18n binding in the static markup. */
+function applyStaticI18n() {
+  document.documentElement.lang = state.lang;
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = t(el.dataset.i18n);
+  }
+  // data-i18n-text is for elements that also contain markup (the nav buttons
+  // wrap an SVG icon). Replacing textContent there would delete the icon, so
+  // only the text nodes are rewritten.
+  for (const el of document.querySelectorAll('[data-i18n-text]')) {
+    const label = t(el.dataset.i18nText);
+    const textNode = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    if (textNode) textNode.textContent = label;
+    else el.appendChild(document.createTextNode(label));
+  }
+}
 
 function bytes(n) {
   const v = Number(n) || 0;
@@ -13,8 +63,8 @@ function bytes(n) {
   return `${x.toFixed(x >= 100 || i === 0 ? 0 : x >= 10 ? 1 : 2)} ${u[i]}`;
 }
 
-const RISK_LABEL = { safe: '安全', review: '檢閱', danger: '危險' };
-const GROUP_LABEL = { docker: 'DOCKER', vhdx: '虛擬磁碟', windows: 'WINDOWS' };
+const RISK_KEY = { safe: 'risk.safe', review: 'risk.review', danger: 'risk.danger' };
+const GROUP_KEY = { docker: 'group.docker', vhdx: 'group.vhdx', windows: 'group.windows' };
 
 // ------------------------------------------------------------------ render --
 
@@ -38,26 +88,26 @@ function renderCards() {
 
   const cards = [];
   if (vhdxFile > 0) {
-    cards.push(`<div class="card hi"><div class="c-l">Docker 虛擬磁碟</div>
+    cards.push(`<div class="card hi"><div class="c-l">${esc(t('card.vhdx'))}</div>
       <div class="c-v mono">${bytes(vhdxFile)}</div>
-      <div class="c-s">可壓縮 ${bytes(vhdxSlack)}</div></div>`);
+      <div class="c-s">${esc(t('card.vhdx.sub', { size: bytes(vhdxSlack) }))}</div></div>`);
   }
-  cards.push(`<div class="card"><div class="c-l">Docker 可回收</div>
+  cards.push(`<div class="card"><div class="c-l">${esc(t('card.docker'))}</div>
     <div class="c-v mono">${bytes(dockerSum)}</div>
-    <div class="c-s">${s.docker.available ? `${s.docker.stats.running} 個容器執行中` : 'Docker 未執行'}</div></div>`);
-  cards.push(`<div class="card"><div class="c-l">Windows 垃圾</div>
+    <div class="c-s">${esc(s.docker.available ? t('card.docker.running', { n: s.docker.stats.running }) : t('card.docker.off'))}</div></div>`);
+  cards.push(`<div class="card"><div class="c-l">${esc(t('card.windows'))}</div>
     <div class="c-v mono">${bytes(winSum)}</div>
-    <div class="c-s">暫存・快取・傾印</div></div>`);
+    <div class="c-s">${esc(t('card.windows.sub'))}</div></div>`);
   if (s.drive) {
     const pct = (s.drive.free / s.drive.total) * 100;
-    let trendLine = `共 ${bytes(s.drive.total)}・剩 ${pct.toFixed(0)}%`;
+    let trendLine = esc(t('card.drive.sub', { total: bytes(s.drive.total), pct: pct.toFixed(0) }));
     if (s.trend && Math.abs(s.trend.deltaBytes) > 100 * 1024 * 1024) {
       const d = s.trend.deltaBytes;
       const arrow = d < 0 ? '↓' : '↑';
       const cls = d < 0 ? 'down' : 'up';
-      trendLine = `<span class="${cls}">${arrow} ${bytes(Math.abs(d))} / ${s.trend.days} 天</span>`;
+      trendLine = `<span class="${cls}">${esc(t('card.drive.trend', { arrow, size: bytes(Math.abs(d)), days: s.trend.days }))}</span>`;
     }
-    cards.push(`<div class="card"><div class="c-l">${s.drive.letter} 可用空間</div>
+    cards.push(`<div class="card"><div class="c-l">${esc(t('card.drive', { letter: s.drive.letter }))}</div>
       <div class="c-v mono">${bytes(s.drive.free)}</div>
       <div class="c-s">${trendLine}</div></div>`);
   }
@@ -81,17 +131,17 @@ function renderList() {
   for (const it of items) {
     if (it.group !== lastGroup) {
       lastGroup = it.group;
-      html += `<div class="group-h">${GROUP_LABEL[it.group] || it.group}</div>`;
+      html += `<div class="group-h">${esc(t(GROUP_KEY[it.group] || it.group))}</div>`;
     }
     const on = state.selected.has(it.id);
-    const admin = it.needsAdmin ? '<span class="pill-admin">需提權</span>' : '';
+    const admin = it.needsAdmin ? `<span class="pill-admin">${esc(t('badge.admin'))}</span>` : '';
     html += `
       <div class="row ${on ? 'sel' : ''}" data-id="${it.id}">
         <span class="chk-l"><span class="chk ${on ? 'on' : ''}"></span></span>
-        <div><div class="r-name">${esc(it.name)}${admin}</div>
-             <div class="r-det">${esc(it.detail || '')}</div></div>
+        <div><div class="r-name">${esc(itemName(it))}${admin}</div>
+             <div class="r-det">${esc(itemDetail(it))}</div></div>
         <div class="r-size mono ta-r">${bytes(it.size)}</div>
-        <div class="ta-c"><span class="tag ${it.risk}">${RISK_LABEL[it.risk] || it.risk}</span></div>
+        <div class="ta-c"><span class="tag ${it.risk}">${esc(t(RISK_KEY[it.risk] || it.risk))}</span></div>
       </div>`;
   }
   list.innerHTML = html;
@@ -110,12 +160,12 @@ function syncSelectionUi() {
 
   $('btnClean').disabled = chosen.length === 0 || state.busy;
   $('btnClean').textContent = chosen.length
-    ? `清理選取的 ${bytes(total)}`
-    : '清理選取項目';
+    ? t('btn.cleanAmount', { size: bytes(total) })
+    : t('btn.clean');
 
   const bar = $('selbar');
   bar.hidden = items.length === 0;
-  $('selText').textContent = `已選 ${chosen.length} / ${items.length} 項 · ${bytes(total)}`;
+  $('selText').textContent = t('sel.count', { sel: chosen.length, total: items.length, size: bytes(total) });
 
   const all = $('chkAll');
   all.classList.toggle('on', chosen.length > 0 && chosen.length === items.length);
@@ -126,15 +176,16 @@ function renderHead() {
   const s = state.scan;
   if (!s) return;
   $('kpiTotal').textContent = bytes(s.totals.reclaimable);
-  const when = new Date(s.when).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
-  $('kpiSub').textContent =
-    `${s.items.length} 個項目・安全項目共 ${bytes(s.totals.safe)}・${when} 掃描`;
+  const when = new Date(s.when).toLocaleTimeString(state.lang, { hour: '2-digit', minute: '2-digit' });
+  $('kpiSub').textContent = t('head.summary', {
+    n: s.items.length, safe: bytes(s.totals.safe), time: when,
+  });
 
   if (s.drive) {
     const pct = (s.drive.free / s.drive.total) * 100;
     $('driveLetter').textContent = s.drive.letter;
     $('drivePct').textContent = `${pct.toFixed(0)}%`;
-    $('driveFree').textContent = `可用 ${bytes(s.drive.free)} / ${bytes(s.drive.total)}`;
+    $('driveFree').textContent = `${bytes(s.drive.free)} / ${bytes(s.drive.total)}`;
     const fill = $('driveFill');
     fill.style.width = `${Math.max(2, 100 - pct)}%`;
     fill.className = pct < 7 ? 'crit' : pct < 15 ? 'warn' : '';
@@ -202,7 +253,7 @@ $('btnLogs').addEventListener('click', () => window.dw.openLogFolder());
 
 async function doScan() {
   state.busy = true;
-  $('btnRescan').textContent = '掃描中…';
+  $('btnRescan').textContent = t('btn.rescanning');
   $('btnRescan').disabled = true;
   try {
     const res = await window.dw.scan();
@@ -210,10 +261,10 @@ async function doScan() {
     hideBanner();
   } catch (e) {
     // A scan that throws used to leave an empty screen with no explanation.
-    showBanner(`掃描失敗：${e.message || e}`);
+    showBanner(t('err.scanFailed', { msg: e.message || e }));
   } finally {
     state.busy = false;
-    $('btnRescan').textContent = '重新掃描';
+    $('btnRescan').textContent = t('btn.rescan');
     $('btnRescan').disabled = false;
     syncSelectionUi();
   }
@@ -239,11 +290,11 @@ function applyScan(res) {
   renderAll();
 }
 
-function confirmDialog({ title, bodyHtml, yesLabel = '確定清理', danger = true }) {
+function confirmDialog({ title, bodyHtml, yesLabel, danger = true }) {
   return new Promise((resolve) => {
     $('cTitle').textContent = title;
     $('cBody').innerHTML = bodyHtml;
-    $('cYes').textContent = yesLabel;
+    $('cYes').textContent = yesLabel || t('btn.confirmClean');
     $('cYes').className = `btn ${danger ? 'danger' : ''}`;
     $('confirm').hidden = false;
     const done = (v) => {
@@ -268,37 +319,38 @@ async function startClean() {
 
   let warn = '';
   if (dangerous.length) {
-    warn += `<div class="c-warn"><b>無法復原的項目</b><ul>${dangerous
-      .map((d) => `<li>${esc(d.name)} — ${esc(d.detail)}</li>`)
+    warn += `<div class="c-warn"><b>${esc(t('dlg.irreversible'))}</b><ul>${dangerous
+      .map((d) => `<li>${esc(itemName(d))} — ${esc(itemDetail(d))}</li>`)
       .join('')}</ul></div>`;
   }
   if (vhdx.length) {
     let risky = [];
     try { risky = await window.dw.restartRisk(); } catch { /* ignore */ }
-    warn += `<div class="c-warn"><b>壓縮虛擬磁碟需要短暫關閉 Docker 與 WSL</b><br>
-      容器與資料不會被刪除，完成後會自動重新啟動 Docker。` +
+    warn +=
+      `<div class="c-warn"><b>${esc(t('dlg.compactWarn'))}</b><br>${esc(t('dlg.compactBody'))}` +
       (risky.length
-        ? `<br><br><b>注意：</b>以下容器沒有 restart policy，重啟後不會自動回來：<br>${esc(risky.join('、'))}`
-        : '<br><br>所有執行中的容器都有 restart policy，會自動回來。') +
+        ? `<br><br>${t('dlg.noRestart')}<br>${esc(risky.join(', '))}`
+        : `<br><br>${esc(t('dlg.allRestart'))}`) +
       `</div>`;
   }
 
   const ok = await confirmDialog({
-    title: `即將清理 ${bytes(total)}`,
+    title: t('dlg.confirmTitle', { size: bytes(total) }),
     bodyHtml:
-      `將處理 <b>${chosen.length}</b> 個項目：<ul>${chosen
-        .map((c) => `<li>${esc(c.name)} — <b>${bytes(c.size)}</b></li>`)
+      t('dlg.willProcess', { n: chosen.length }) +
+      `<ul>${chosen
+        .map((c) => `<li>${esc(itemName(c))} — <b>${bytes(c.size)}</b></li>`)
         .join('')}</ul>` +
-      (needsAdmin.length ? '<br>部分項目需要系統管理員權限，過程中會跳出 UAC 視窗。' : '') +
+      (needsAdmin.length ? `<br>${esc(t('dlg.adminNote'))}` : '') +
       warn,
-    yesLabel: '開始清理',
+    yesLabel: t('btn.startClean'),
     danger: dangerous.length > 0 || vhdx.length > 0,
   });
   if (!ok) return;
 
   state.busy = true;
   syncSelectionUi();
-  showProgress('清理中…');
+  showProgress(t('dlg.cleaning'));
 
   try {
     const plain = chosen.filter((i) => !i.id.startsWith('vhdx:'));
@@ -308,14 +360,21 @@ async function startClean() {
       const r = await window.dw.clean(plain.map((i) => i.id));
       freed += r.freed;
       for (const x of r.results) {
-        logLine(x.ok ? `✓ ${x.name} — 釋出 ${bytes(x.freed)}` : `✗ ${x.name} — ${x.note}`);
+        // Results carry ids and keys, so they render in the current language.
+        const name = itemName(chosen.find((c) => c.id === x.id) || { nameKey: null, id: x.id });
+        const note = x.noteKey ? t(x.noteKey, x.noteVars) : x.note || '';
+        logLine(
+          x.ok
+            ? `✓ ${t('log.freed', { name, size: bytes(x.freed) })}`
+            : `✗ ${t('log.failed', { name, note })}`
+        );
       }
       if (r.scan) applyScan(r.scan);
     }
 
     if (vhdx.length) {
       logLine('');
-      logLine('開始壓縮虛擬磁碟，請在 UAC 視窗按「是」…');
+      logLine(t('log.compactStart'));
       setProgress(0.5);
       const r = await window.dw.compact(vhdx.map((i) => i.id));
       if (r.ok) {
@@ -324,22 +383,22 @@ async function startClean() {
           const saved = Number(x.saved) || 0;
           logLine(
             x.error
-              ? `✗ ${x.path} — ${x.error}`
-              : `✓ ${x.path} — 釋出 ${bytes(saved)}（${x.engine}）`
+              ? `✗ ${t('log.failed', { name: x.path, note: x.error })}`
+              : `✓ ${t('log.compactOk', { path: x.path, size: bytes(saved), engine: x.engine })}`
           );
         }
         if (r.scan) applyScan(r.scan);
       } else {
-        logLine(`✗ 壓縮失敗：${r.error}`);
+        logLine(`✗ ${t('log.compactFail', { error: r.errorKey ? t(r.errorKey) : r.error })}`);
       }
     }
 
     setProgress(1);
-    $('pTitle').textContent = `完成 — 共釋出 ${bytes(freed)}`;
+    $('pTitle').textContent = t('dlg.doneFreed', { size: bytes(freed) });
     state.selected.clear();
   } catch (e) {
-    logLine(`✗ 發生錯誤：${e.message}`);
-    $('pTitle').textContent = '清理未完成';
+    logLine(`✗ ${t('log.error', { msg: e.message })}`);
+    $('pTitle').textContent = t('dlg.incomplete');
   } finally {
     state.busy = false;
     $('pClose').hidden = false;
@@ -365,7 +424,16 @@ function logLine(s) {
 $('pClose').addEventListener('click', () => { $('overlay').hidden = true; });
 
 window.dw.onProgress((p) => {
-  if (p.message) logLine(p.message);
+  // Progress arrives as keys plus an item id so it reads in the current
+  // language even if the user switches mid-run.
+  if (p.key) {
+    logLine(t(p.key, p.vars));
+  } else if (p.phase === 'item' && p.id) {
+    const item = (state.scan?.items || []).find((i) => i.id === p.id);
+    logLine(t('progress.processing', { name: item ? itemName(item) : p.id }));
+  } else if (p.message) {
+    logLine(p.message);
+  }
   if (p.total) setProgress(p.done / p.total);
 });
 window.dw.onScanUpdate((res) => { if (!state.busy) applyScan(res); });
@@ -382,12 +450,28 @@ window.dw.onNavigate((p) => {
 async function loadSettings() {
   const s = await window.dw.getSettings();
   state.settings = s;
+  state.lang = s.resolvedLang || 'en';
+
+  const sel = $('setLang');
+  if (sel && !sel.options.length) {
+    // "System default" first, then each shipped catalogue.
+    const opts = [{ code: 'system', label: t('set.lang.system') }, ...(s.languages || [])];
+    sel.innerHTML = opts
+      .map((o) => `<option value="${o.code}">${esc(o.label)}</option>`)
+      .join('');
+  }
+  if (sel) sel.value = s.language || 'system';
+
   $('setAuto').checked = s.autoLaunch;
   $('setMin').checked = s.startMinimized;
   $('setNotif').checked = s.notificationsEnabled;
   $('setInterval').value = s.sampleMinutes;
   $('setCache').value = s.notifyBuildCacheGB;
   $('setFree').value = s.notifyFreePercent;
+
+  applyStaticI18n();
+  // The "system default" label is itself translated, so refresh it in place.
+  if (sel && sel.options.length) sel.options[0].textContent = t('set.lang.system');
 }
 
 const bindToggle = (id, key) =>
@@ -398,6 +482,18 @@ const bindNum = (id, key) =>
     if (Number.isFinite(v)) window.dw.setSettings({ [key]: v });
   });
 
+$('setLang').addEventListener('change', async (e) => {
+  const s = await window.dw.setSettings({ language: e.target.value });
+  state.settings = s;
+  state.lang = s.resolvedLang || 'en';
+  // Everything repaints from cached scan data — no rescan needed, because the
+  // scanner hands us keys rather than finished strings.
+  applyStaticI18n();
+  $('setLang').options[0].textContent = t('set.lang.system');
+  $('btnRescan').textContent = t('btn.rescan');
+  renderAll();
+});
+
 bindToggle('setAuto', 'autoLaunch');
 bindToggle('setMin', 'startMinimized');
 bindToggle('setNotif', 'notificationsEnabled');
@@ -407,5 +503,16 @@ bindNum('setFree', 'notifyFreePercent');
 
 // -------------------------------------------------------------------- boot --
 
-loadSettings();
-doScan();
+(async () => {
+  // Catalogues must arrive before the first paint, or the UI flashes raw keys.
+  try {
+    state.catalogues = await window.dw.getCatalogues();
+  } catch {
+    state.catalogues = {};
+  }
+  await loadSettings();
+  $('btnRescan').textContent = t('btn.rescan');
+  $('kpiSub').textContent = t('head.hint.initial');
+  syncSelectionUi();
+  doScan();
+})();

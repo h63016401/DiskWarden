@@ -6,7 +6,7 @@ Reclaim disk space from Docker Desktop / WSL2 virtual disks and Windows junk —
 
 > A WSL2 VHDX only ever grows. Delete 100 GB of images inside Docker and Windows still shows the same disk usage, because that space became a hole *inside* the file. DiskWarden joins the two halves of the job: clean up Docker, then hand the hole back to Windows.
 
-![Overview](docs/img/overview.png)
+![Overview](docs/img/en/overview.png)
 
 ---
 
@@ -61,7 +61,7 @@ This is a deletion tool, so the boundaries are explicit.
 
 **Nothing is selected by default.** Pick what you want, or hit *Select safe items only*.
 
-![Confirmation dialog](docs/img/confirm.png)
+![Confirmation dialog](docs/img/en/confirm.png)
 
 The confirmation dialog lists exactly what will be processed, warns about anything irreversible, and for compaction reports whether every running container will return on its own.
 
@@ -71,13 +71,13 @@ The confirmation dialog lists exactly what will be processed, warns about anythi
 
 ### Docker
 
-![Docker view](docs/img/docker.png)
+![Docker view](docs/img/en/docker.png)
 
 Build cache, unused images, stopped containers, orphan volumes — read from `docker system df` for exact byte counts, not estimates. Virtual disks cover `docker_data.vhdx` plus the `ext4.vhdx` of every registered WSL distro, each showing file size against actual usage so you can see the reclaimable hole.
 
 ### Windows
 
-![Windows junk view](docs/img/windows.png)
+![Windows junk view](docs/img/en/windows.png)
 
 User and system Temp, Windows Update cache, Delivery Optimization, thumbnail cache, crash dumps, error reports, Prefetch, Recycle Bin, Chrome and Edge caches, `Windows.old`, and `hiberfil.sys`.
 
@@ -91,7 +91,17 @@ User and system Temp, Windows Update cache, Delivery Optimization, thumbnail cac
 - Right-click to rescan, run a quick safe-only clean, or open the main window.
 - Closing the window hides it to the tray; **Quit** in the tray menu exits for real.
 
-![Settings](docs/img/settings.png)
+![Settings](docs/img/en/settings.png)
+
+---
+
+## Language
+
+DiskWarden ships in **English** and **繁體中文**, and follows your Windows display language on first run. Change it under *Settings → Display language*; the switch is immediate and does not require a restart or a rescan.
+
+That last part is a design constraint rather than a detail: the scanner returns message *keys* across the IPC boundary, never finished sentences. Had it returned translated text, switching language would have meant re-running a scan — several seconds of Docker and filesystem work — just to relabel a list that had not changed.
+
+Adding a language means adding one catalogue to `src/shared/i18n.js`; nothing else needs touching, and `npm run verify:i18n` drives the running app to check that both languages render with no raw keys and no strings stranded in the previous language.
 
 ---
 

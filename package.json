@@ -12,7 +12,9 @@
     "dev": "electron . --dev",
     "dist": "npm run icons && npm run prepare-build && electron-builder --win --x64",
     "pack": "npm run icons && npm run prepare-build && electron-builder --win --x64 --dir",
-    "verify": "node scripts/verify-build.mjs"
+    "verify": "node scripts/verify-build.mjs",
+    "verify:i18n": "node scripts/verify-i18n.mjs",
+    "shoot": "node scripts/shoot-docs.mjs"
   },
   "devDependencies": {
     "electron": "^43.4.1",

@@ -95,34 +95,32 @@ const DIR_ACTIONS = {
 
 /**
  * Execute one cleanup item.
+ * Notes are returned as {noteKey, noteVars} so the renderer can localise them;
+ * the cleaner never formats user-facing text itself.
  * @param {object} item  the scanner item (needs at least .id)
- * @param {function} log emits progress strings to the renderer
- * @returns {{freed:number, note:string, ok:boolean}}
+ * @param {function} log emits progress keys to the renderer
+ * @returns {{freed:number, noteKey:string, noteVars?:object, ok:boolean}}
  */
 async function runItem(item, log) {
   const id = item.id;
 
   // ---- Docker -------------------------------------------------------------
   if (id === 'docker.buildcache') {
-    log('清理 Docker 建置快取…');
     const r = await docker(['builder', 'prune', '-a', '-f'], { timeout: 900000 });
     return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker builder prune -a' };
   }
 
   if (id === 'docker.images.unused') {
-    log('移除未使用的映像（容器與 Volume 不受影響）…');
     const r = await docker(['image', 'prune', '-a', '-f'], { timeout: 900000 });
     return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker image prune -a' };
   }
 
   if (id === 'docker.containers.stopped') {
-    log('移除已停止的容器…');
     const r = await docker(['container', 'prune', '-f'], { timeout: 300000 });
     return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker container prune' };
   }
 
   if (id === 'docker.volumes.orphan') {
-    log('移除孤兒 Volume…');
     const r = await docker(['volume', 'prune', '-a', '-f'], { timeout: 600000 });
     return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker volume prune -a' };
   }
@@ -131,39 +129,38 @@ async function runItem(item, log) {
   if (DIR_ACTIONS[id]) {
     const spec = DIR_ACTIONS[id];
     const dir = expand(spec.dir);
-    log(`清理 ${dir}…`);
     const { freed, removed, skipped } = await emptyDir(dir, { filter: spec.filter || null });
     return {
       ok: true,
       freed,
-      note: `移除 ${removed} 項${skipped ? `，${skipped} 項使用中已略過` : ''}`,
+      noteKey: skipped ? 'clean.removedSkipped' : 'clean.removed',
+      noteVars: { n: removed, skipped },
     };
   }
 
   // ---- Recycle bin --------------------------------------------------------
   if (id === 'win.recyclebin') {
-    log('清空資源回收筒…');
     const before = item.size || 0;
     const r = await run(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue'],
       { timeout: 300000 }
     );
-    return { ok: !r.failed, freed: before, note: '已清空資源回收筒' };
+    return { ok: !r.failed, freed: before, noteKey: 'clean.recycleDone' };
   }
 
   // ---- Elevated-only actions ---------------------------------------------
   if (id === 'win.windowsold') {
-    return { ok: false, freed: 0, note: '需要提權，請使用「以系統管理員身分清理」', needsAdmin: true };
+    return { ok: false, freed: 0, noteKey: 'clean.needAdminWinold', needsAdmin: true };
   }
   if (id === 'win.hiberfil') {
-    return { ok: false, freed: 0, note: '需要提權停用休眠 (powercfg /h off)', needsAdmin: true };
+    return { ok: false, freed: 0, noteKey: 'clean.needAdminHiber', needsAdmin: true };
   }
   if (id.startsWith('vhdx:')) {
-    return { ok: false, freed: 0, note: '需要提權壓縮，請使用「壓縮虛擬磁碟」', needsAdmin: true };
+    return { ok: false, freed: 0, noteKey: 'clean.needAdminVhdx', needsAdmin: true };
   }
 
-  return { ok: false, freed: 0, note: `未知的項目：${id}` };
+  return { ok: false, freed: 0, noteKey: 'clean.unknown', noteVars: { id } };
 }
 
 function reclaimedFrom(r) {
@@ -176,29 +173,22 @@ function reclaimedFrom(r) {
   return Math.round(parseFloat(s[1]) * (mult[s[2].toUpperCase().replace('I', '')] || 1));
 }
 
-/** Run a batch, reporting progress per item. */
+/** Run a batch, reporting progress per item. Progress carries the item id so
+ *  the renderer can name it in the current language. */
 async function runBatch(items, onProgress) {
   const results = [];
   let done = 0;
   for (const it of items) {
-    onProgress?.({ phase: 'item', name: it.name, done, total: items.length, message: `處理中：${it.name}` });
+    onProgress?.({ phase: 'item', id: it.id, done, total: items.length });
     let res;
     try {
-      res = await runItem(it, (msg) =>
-        onProgress?.({ phase: 'log', name: it.name, done, total: items.length, message: msg })
-      );
+      res = await runItem(it, () => {});
     } catch (e) {
-      res = { ok: false, freed: 0, note: e.message };
+      res = { ok: false, freed: 0, noteKey: 'log.error', noteVars: { msg: e.message } };
     }
     done += 1;
-    results.push({ id: it.id, name: it.name, ...res });
-    onProgress?.({
-      phase: 'done-item',
-      name: it.name,
-      done,
-      total: items.length,
-      message: res.ok ? `${it.name} → 釋出 ${bytes(res.freed)}` : `${it.name} → ${res.note}`,
-    });
+    results.push({ id: it.id, ...res });
+    onProgress?.({ phase: 'done-item', id: it.id, done, total: items.length });
   }
   return {
     results,
@@ -312,7 +302,7 @@ async function runElevated(script, { timeout = 3600000 } = {}) {
   await fsp.rm(outPath, { force: true }).catch(() => {});
 
   if (!payload) {
-    return { ok: false, cancelled: r.code !== 0, results: [], error: 'UAC 被取消或提權執行失敗' };
+    return { ok: false, cancelled: r.code !== 0, results: [], errorKey: 'clean.uacCancelled' };
   }
   return { ok: true, results: Array.isArray(payload) ? payload : [payload] };
 }
@@ -334,7 +324,7 @@ try { $before = (Get-Item -LiteralPath $p -Force).Length } catch {}
 powercfg.exe /hibernate off | Out-Null
 Start-Sleep -Seconds 2
 $still = Test-Path -LiteralPath $p
-$out.Add([pscustomobject]@{ id='win.hiberfil'; freed=[long]$(if($still){0}else{$before}); ok=(-not $still); note=$(if($still){'停用失敗'}else{'已停用休眠並移除 hiberfil.sys'}) })`);
+$out.Add([pscustomobject]@{ id='win.hiberfil'; freed=[long]$(if($still){0}else{$before}); ok=(-not $still); noteKey=$(if($still){'clean.hiberFail'}else{'clean.hiberOk'}) })`);
     } else if (id === 'win.windowsold') {
       parts.push(`
 $p = Join-Path $env:SystemDrive 'Windows.old'
@@ -346,7 +336,7 @@ if (Test-Path -LiteralPath $p) {
   Remove-Item -LiteralPath $p -Recurse -Force -EA SilentlyContinue
 }
 $gone = -not (Test-Path -LiteralPath $p)
-$out.Add([pscustomobject]@{ id='win.windowsold'; freed=[long]$(if($gone){$before}else{0}); ok=$gone; note=$(if($gone){'已移除 Windows.old'}else{'部分檔案無法移除'}) })`);
+$out.Add([pscustomobject]@{ id='win.windowsold'; freed=[long]$(if($gone){$before}else{0}); ok=$gone; noteKey=$(if($gone){'clean.winoldOk'}else{'clean.winoldPartial'}) })`);
     } else if (id === 'win.update' || id === 'win.delivery' || id === 'win.prefetch') {
       const dir =
         id === 'win.update'
@@ -364,7 +354,7 @@ if (Test-Path -LiteralPath $d) {
 $after = 0
 if (Test-Path -LiteralPath $d) { try { $after = (Get-ChildItem -LiteralPath $d -Recurse -Force -EA SilentlyContinue | Measure-Object -Property Length -Sum).Sum } catch {} }
 $sv = if (($before - $after) -gt 0) { [long]($before - $after) } else { [long]0 }
-$out.Add([pscustomobject]@{ id='${id}'; freed=$sv; ok=$true; note='已清理' })`);
+$out.Add([pscustomobject]@{ id='${id}'; freed=$sv; ok=$true; noteKey='clean.cleaned' })`);
     }
   }
 

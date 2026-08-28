@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('dw', {
   restartRisk: () => ipcRenderer.invoke('restart-risk'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  getCatalogues: () => ipcRenderer.invoke('i18n:catalogues'),
   openLogFolder: () => ipcRenderer.invoke('open-logs'),
 
   onProgress: (cb) => {
