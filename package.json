@@ -7,10 +7,11 @@
   "main": "src/main/main.js",
   "scripts": {
     "icons": "node scripts/build-icons.mjs",
+    "prepare-build": "node scripts/prepare-build.mjs",
     "start": "electron .",
     "dev": "electron . --dev",
-    "dist": "npm run icons && electron-builder --win --x64",
-    "pack": "npm run icons && electron-builder --win --x64 --dir"
+    "dist": "npm run icons && npm run prepare-build && electron-builder --win --x64",
+    "pack": "npm run icons && npm run prepare-build && electron-builder --win --x64 --dir"
   },
   "devDependencies": {
     "electron": "^33.2.0",
