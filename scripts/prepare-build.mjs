@@ -25,6 +25,35 @@ const VERSION = '2.6.0';
 const URL = `https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-${VERSION}/winCodeSign-${VERSION}.7z`;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// --- Guard: are the native binaries actually there? -------------------------
+// npm blocks postinstall scripts unless the exact "name@version" is listed in
+// package.json's allowScripts. Our entries pin exact versions while
+// devDependencies use ^ranges, so a future minor bump silently un-approves
+// them: electron ships with no electron.exe and the build fails far from the
+// cause. Say so here instead.
+{
+  const electronExe = join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const sharpOk = existsSync(join(root, 'node_modules', 'sharp', 'build', 'Release')) ||
+    existsSync(join(root, 'node_modules', '@img'));
+
+  const missing = [];
+  if (!existsSync(electronExe)) missing.push('electron (no dist/electron.exe)');
+  if (!sharpOk) missing.push('sharp (no compiled binary)');
+
+  if (missing.length) {
+    console.error(`\nNative dependencies are not installed: ${missing.join(', ')}`);
+    console.error('npm skipped their postinstall scripts, which usually means the');
+    console.error('installed version no longer matches a key in allowScripts.\n');
+    console.error('Fix with:');
+    console.error('  npm install-scripts approve electron');
+    console.error('  npm install-scripts approve sharp');
+    console.error('  npm rebuild electron sharp\n');
+    console.error('Then commit the updated allowScripts block in package.json.\n');
+    process.exit(1);
+  }
+}
+
 const cacheDir = join(
   process.env.LOCALAPPDATA || join(process.env.USERPROFILE || '', 'AppData', 'Local'),
   'electron-builder',
