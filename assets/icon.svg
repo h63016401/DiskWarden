@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="DiskWarden">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22242e"/>
+      <stop offset="1" stop-color="#0d0e12"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#8b94f0"/>
+      <stop offset="0.55" stop-color="#5e6ad2"/>
+      <stop offset="1" stop-color="#4650b8"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.13"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- app tile -->
+  <rect x="26" y="26" width="460" height="460" rx="104" fill="url(#tile)"/>
+  <rect x="26" y="26" width="460" height="460" rx="104" fill="url(#sheen)"/>
+  <rect x="26.5" y="26.5" width="459" height="459" rx="103.5" fill="none"
+        stroke="#3e3e44" stroke-opacity="0.9" stroke-width="1.5"/>
+
+  <!-- capacity ring, open at the top: the gap IS the reclaimed space -->
+  <circle cx="256" cy="256" r="132" fill="none" stroke="#2b2d37" stroke-width="30" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="132" fill="none" stroke="url(#ring)" stroke-width="30"
+          stroke-linecap="round" stroke-dasharray="605 829" transform="rotate(125 256 256)"/>
+
+  <!-- two arrows squeezing toward a center seam = compress, not download -->
+  <g stroke="#eceefb" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M256 150 V 216"/>
+    <path d="M218 182 L256 220 L294 182"/>
+    <path d="M256 362 V 296"/>
+    <path d="M218 330 L256 292 L294 330"/>
+  </g>
+  <rect x="182" y="244" width="148" height="24" rx="12" fill="#eceefb"/>
+</svg>

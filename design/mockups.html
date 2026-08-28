@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>DiskWarden — 三種介面方案</title>
+<style>
+  :root{
+    --canvas:#0b0c0f; --s1:#111318; --s2:#161922; --s3:#1c2029;
+    --line:#252935; --line2:#333949;
+    --ink:#eceefb; --dim:#8f95a8; --dim2:#666c7e;
+    --accent:#5e6ad2; --accent-lo:#8b94f0; --ok:#3fb950; --warn:#d29922;
+    --font:'Segoe UI Variable Display','Segoe UI',Inter,system-ui,sans-serif;
+    --mono:'Cascadia Mono',Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#07080a;color:var(--ink);font-family:var(--font);padding:40px 32px 80px}
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:26px;font-weight:600;letter-spacing:-.02em}
+  .sub{color:var(--dim);font-size:14px;margin-top:6px;margin-bottom:34px}
+  .opt{margin-bottom:56px}
+  .opt-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+  .badge{background:var(--accent);color:#fff;font-size:11px;font-weight:600;
+         padding:3px 9px;border-radius:999px;letter-spacing:.02em}
+  .opt-title{font-size:18px;font-weight:600;letter-spacing:-.01em}
+  .opt-desc{color:var(--dim);font-size:13px;margin-bottom:16px;line-height:1.6}
+  .app{background:var(--canvas);border:1px solid var(--line);border-radius:14px;
+       overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  .bar{height:38px;background:var(--s1);border-bottom:1px solid var(--line);
+       display:flex;align-items:center;padding:0 14px;gap:9px}
+  .dot{width:11px;height:11px;border-radius:50%}
+  .bar b{font-size:12px;font-weight:500;color:var(--dim);margin-left:6px}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  /* ---------- A: 儀表板 ---------- */
+  .a-body{display:grid;grid-template-columns:196px 1fr;min-height:430px}
+  .a-side{background:var(--s1);border-right:1px solid var(--line);padding:16px 10px}
+  .nav{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;
+       font-size:13px;color:var(--dim);cursor:default}
+  .nav.on{background:var(--s3);color:var(--ink)}
+  .nav .ic{width:15px;height:15px;opacity:.85}
+  .a-main{padding:22px 24px}
+  .row{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px}
+  .kpi{font-size:38px;font-weight:600;letter-spacing:-.03em;line-height:1}
+  .kpi-l{font-size:12px;color:var(--dim);margin-bottom:7px}
+  .btn{background:var(--accent);color:#fff;border:0;font:inherit;font-size:13px;
+       font-weight:500;padding:9px 17px;border-radius:8px}
+  .btn.ghost{background:var(--s3);color:var(--ink);border:1px solid var(--line2)}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:18px}
+  .card{background:var(--s1);border:1px solid var(--line);border-radius:11px;padding:13px}
+  .card.hi{background:linear-gradient(160deg,#1a1d2e,#141724);border-color:#2f3550}
+  .c-l{font-size:11px;color:var(--dim);margin-bottom:6px}
+  .c-v{font-size:20px;font-weight:600;letter-spacing:-.02em}
+  .c-s{font-size:11px;color:var(--dim2);margin-top:4px}
+  .tbl{background:var(--s1);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+  .tr{display:grid;grid-template-columns:26px 1fr 92px 74px;align-items:center;
+      gap:11px;padding:10px 13px;border-bottom:1px solid var(--line);font-size:12.5px}
+  .tr:last-child{border-bottom:0}
+  .tr.h{background:var(--s2);color:var(--dim);font-size:11px;letter-spacing:.03em}
+  .chk{width:15px;height:15px;border:1.5px solid var(--line2);border-radius:4px;
+       display:grid;place-items:center}
+  .chk.on{background:var(--accent);border-color:var(--accent)}
+  .chk.on::after{content:'';width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;
+                 transform:rotate(45deg) translate(-1px,-1px)}
+  .tag{font-size:10px;padding:2px 7px;border-radius:5px;background:var(--s3);color:var(--dim)}
+  .tag.safe{background:rgba(63,185,80,.13);color:#54c264}
+
+  /* ---------- B: 環形 ---------- */
+  .b-body{padding:30px 34px;min-height:430px;display:grid;
+          grid-template-columns:290px 1fr;gap:34px;align-items:center}
+  .ring-w{position:relative;display:grid;place-items:center}
+  .ring-c{position:absolute;text-align:center}
+  .ring-v{font-size:40px;font-weight:600;letter-spacing:-.03em;line-height:1}
+  .ring-l{font-size:11.5px;color:var(--dim);margin-top:5px}
+  .leg{display:flex;flex-direction:column;gap:9px}
+  .leg-i{display:flex;align-items:center;gap:11px;padding:10px 13px;
+         background:var(--s1);border:1px solid var(--line);border-radius:9px}
+  .sw{width:9px;height:26px;border-radius:3px;flex:0 0 auto}
+  .leg-n{font-size:12.5px;flex:1}
+  .leg-s{font-size:11px;color:var(--dim2);margin-top:2px}
+  .leg-v{font-size:13.5px;font-weight:600}
+
+  /* ---------- C: 極簡 ---------- */
+  .c-body{padding:40px;min-height:430px;display:flex;flex-direction:column;
+          align-items:center;justify-content:center;text-align:center}
+  .c-big{font-size:64px;font-weight:600;letter-spacing:-.045em;line-height:1;
+         background:linear-gradient(180deg,#fff,#a6adc8);-webkit-background-clip:text;
+         -webkit-text-fill-color:transparent}
+  .c-cap{color:var(--dim);font-size:13.5px;margin-top:12px}
+  .bar-t{width:100%;max-width:460px;height:7px;background:var(--s2);border-radius:99px;
+         margin:30px 0 12px;overflow:hidden;display:flex}
+  .seg{height:100%}
+  .c-legend{display:flex;gap:20px;font-size:11.5px;color:var(--dim);flex-wrap:wrap;
+            justify-content:center;max-width:460px}
+  .c-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+  .c-acts{display:flex;gap:10px;margin-top:32px}
+  .lnk{font-size:12px;color:var(--dim);margin-top:20px;text-decoration:underline;
+       text-underline-offset:3px;text-decoration-color:var(--line2)}
+
+  /* ---------- tray ---------- */
+  .tray-row{display:grid;grid-template-columns:330px 1fr;gap:26px;align-items:start}
+  .tray{background:var(--canvas);border:1px solid var(--line2);border-radius:12px;
+        padding:14px;box-shadow:0 20px 46px rgba(0,0,0,.7)}
+  .t-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .t-t{font-size:12.5px;font-weight:600}
+  .t-badge{font-size:10px;color:var(--warn);background:rgba(210,153,34,.14);
+           padding:2px 7px;border-radius:5px}
+  .t-m{display:flex;align-items:baseline;gap:7px;margin-bottom:3px}
+  .t-v{font-size:25px;font-weight:600;letter-spacing:-.025em}
+  .t-d{font-size:11.5px;color:#f0883e}
+  .t-s{font-size:11px;color:var(--dim2);margin-bottom:12px}
+  .spark{height:34px;width:100%;margin-bottom:12px}
+  .t-list{border-top:1px solid var(--line);padding-top:10px;margin-bottom:12px}
+  .t-li{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);
+        padding:4px 0}
+  .t-li b{color:var(--ink);font-weight:500}
+  .t-btns{display:flex;gap:7px}
+  .t-btn{flex:1;text-align:center;font-size:11.5px;padding:8px;border-radius:7px;
+         background:var(--accent);color:#fff;font-weight:500}
+  .t-btn.g{background:var(--s3);color:var(--dim);border:1px solid var(--line2)}
+  .note{font-size:12.5px;color:var(--dim);line-height:1.75}
+  .note b{color:var(--ink);font-weight:600}
+  .note code{font-family:var(--mono);background:var(--s2);padding:1px 6px;
+             border-radius:4px;font-size:11.5px;color:var(--accent-lo)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>DiskWarden — 介面方案</h1>
+  <p class="sub">同一套配色（Linear 靛藍 #5e6ad2 + 近黑畫布），三種資訊密度。挑一個當主視窗。</p>
+
+  <!-- ============ A ============ -->
+  <section class="opt">
+    <div class="opt-head"><span class="badge">方案 A</span><span class="opt-title">儀表板式</span></div>
+    <p class="opt-desc">左側分頁 + 可勾選清單。資訊量最大，每一項都能單獨決定刪不刪 —— 最接近你手動操作 Docker 的習慣。</p>
+    <div class="app">
+      <div class="bar"><span class="dot" style="background:#ff5f57"></span>
+        <span class="dot" style="background:#febc2e"></span>
+        <span class="dot" style="background:#28c840"></span><b>DiskWarden</b></div>
+      <div class="a-body">
+        <div class="a-side">
+          <div class="nav on"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>總覽</div>
+          <div class="nav"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/></svg>Docker</div>
+          <div class="nav"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Windows 垃圾</div>
+          <div class="nav"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2v.2a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.6 1.7 1.7 0 00-1.9.4l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00-1.2-2.9H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1.1 1.7 1.7 0 00-.4-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H10a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V10a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>設定</div>
+        </div>
+        <div class="a-main">
+          <div class="row">
+            <div><div class="kpi-l">可回收空間</div><div class="kpi mono">186.4 GB</div></div>
+            <div style="display:flex;gap:8px"><button class="btn ghost">重新掃描</button><button class="btn">清理選取項目</button></div>
+          </div>
+          <div class="cards">
+            <div class="card hi"><div class="c-l">Docker VHDX</div><div class="c-v mono">446.0 GB</div><div class="c-s">可壓縮 172 GB</div></div>
+            <div class="card"><div class="c-l">建置快取</div><div class="c-v mono">74.0 GB</div><div class="c-s">251 筆</div></div>
+            <div class="card"><div class="c-l">Windows 暫存</div><div class="c-v mono">12.4 GB</div><div class="c-s">Temp・更新・傾印</div></div>
+          </div>
+          <div class="tbl">
+            <div class="tr h"><div></div><div>項目</div><div>大小</div><div>風險</div></div>
+            <div class="tr"><div class="chk on"></div><div>Docker 建置快取</div><div class="mono">74.0 GB</div><div><span class="tag safe">安全</span></div></div>
+            <div class="tr"><div class="chk on"></div><div>未使用映像（80 個）</div><div class="mono">150.1 GB</div><div><span class="tag">檢閱</span></div></div>
+            <div class="tr"><div class="chk on"></div><div>Windows Update 快取</div><div class="mono">8.2 GB</div><div><span class="tag safe">安全</span></div></div>
+            <div class="tr"><div class="chk"></div><div>孤兒 Volume（27 個）</div><div class="mono">34.4 GB</div><div><span class="tag" style="color:#f0883e;background:rgba(240,136,62,.13)">危險</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ B ============ -->
+  <section class="opt">
+    <div class="opt-head"><span class="badge">方案 B</span><span class="opt-title">環形視覺化</span></div>
+    <p class="opt-desc">DaisyDisk 風格。一眼看出空間被誰吃掉，適合「先理解再動手」。</p>
+    <div class="app">
+      <div class="bar"><span class="dot" style="background:#ff5f57"></span>
+        <span class="dot" style="background:#febc2e"></span>
+        <span class="dot" style="background:#28c840"></span><b>DiskWarden</b></div>
+      <div class="b-body">
+        <div class="ring-w">
+          <svg width="270" height="270" viewBox="0 0 270 270">
+            <circle cx="135" cy="135" r="104" fill="none" stroke="#171a22" stroke-width="30"/>
+            <circle cx="135" cy="135" r="104" fill="none" stroke="#5e6ad2" stroke-width="30"
+                    stroke-dasharray="288 366" transform="rotate(-90 135 135)"/>
+            <circle cx="135" cy="135" r="104" fill="none" stroke="#8b94f0" stroke-width="30"
+                    stroke-dasharray="105 549" transform="rotate(66 135 135)"/>
+            <circle cx="135" cy="135" r="104" fill="none" stroke="#3d4470" stroke-width="30"
+                    stroke-dasharray="52 602" transform="rotate(123 135 135)"/>
+            <circle cx="135" cy="135" r="104" fill="none" stroke="#2a2e3d" stroke-width="30"
+                    stroke-dasharray="34 620" transform="rotate(152 135 135)"/>
+          </svg>
+          <div class="ring-c"><div class="ring-v mono">532<span style="font-size:20px"> GB</span></div>
+            <div class="ring-l">已使用 · C:\ 3.6 TB</div></div>
+        </div>
+        <div>
+          <div class="leg">
+            <div class="leg-i"><span class="sw" style="background:#5e6ad2"></span>
+              <div class="leg-n">Docker 映像<div class="leg-s">80 個，39 個使用中</div></div>
+              <span class="leg-v mono">374.5 GB</span></div>
+            <div class="leg-i"><span class="sw" style="background:#8b94f0"></span>
+              <div class="leg-n">Docker Volume<div class="leg-s">52 個，25 個掛載中</div></div>
+              <span class="leg-v mono">85.5 GB</span></div>
+            <div class="leg-i"><span class="sw" style="background:#3d4470"></span>
+              <div class="leg-n">WSL 發行版<div class="leg-s">Ubuntu-22.04</div></div>
+              <span class="leg-v mono">65.6 GB</span></div>
+            <div class="leg-i"><span class="sw" style="background:#2a2e3d"></span>
+              <div class="leg-n">Windows 垃圾<div class="leg-s">Temp・更新・回收筒</div></div>
+              <span class="leg-v mono">12.4 GB</span></div>
+          </div>
+          <div style="display:flex;gap:9px;margin-top:16px">
+            <button class="btn">回收 186.4 GB</button>
+            <button class="btn ghost">逐項檢視</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ C ============ -->
+  <section class="opt">
+    <div class="opt-head"><span class="badge">方案 C</span><span class="opt-title">極簡一鍵</span></div>
+    <p class="opt-desc">CleanMyMac 風格。只回答「能省多少、按哪裡」，細節藏在次要連結後面。</p>
+    <div class="app">
+      <div class="bar"><span class="dot" style="background:#ff5f57"></span>
+        <span class="dot" style="background:#febc2e"></span>
+        <span class="dot" style="background:#28c840"></span><b>DiskWarden</b></div>
+      <div class="c-body">
+        <div class="c-cap" style="margin:0 0 14px">掃描完成 · 找到可回收空間</div>
+        <div class="c-big mono">186.4 GB</div>
+        <div class="bar-t">
+          <span class="seg" style="width:40%;background:#5e6ad2"></span>
+          <span class="seg" style="width:26%;background:#8b94f0"></span>
+          <span class="seg" style="width:18%;background:#3d4470"></span>
+          <span class="seg" style="width:16%;background:#2a2e3d"></span>
+        </div>
+        <div class="c-legend">
+          <span><i style="background:#5e6ad2"></i>建置快取 74 GB</span>
+          <span><i style="background:#8b94f0"></i>未使用映像 48 GB</span>
+          <span><i style="background:#3d4470"></i>VHDX 空洞 33 GB</span>
+          <span><i style="background:#2a2e3d"></i>Windows 垃圾 12 GB</span>
+        </div>
+        <div class="c-acts">
+          <button class="btn" style="padding:12px 30px;font-size:14px">開始清理</button>
+          <button class="btn ghost" style="padding:12px 22px;font-size:14px">重新掃描</button>
+        </div>
+        <div class="lnk">檢視 4 個分類的細項 →</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ tray ============ -->
+  <section class="opt">
+    <div class="opt-head"><span class="badge">系統匣</span><span class="opt-title">常駐監控面板（三個方案共用）</span></div>
+    <p class="opt-desc">點系統匣圖示彈出。無論主視窗選哪一個，這個小面板都長這樣。</p>
+    <div class="tray-row">
+      <div class="tray">
+        <div class="t-h"><span class="t-t">DiskWarden</span><span class="t-badge">建議清理</span></div>
+        <div class="t-m"><span class="t-v mono">1.68 TB</span><span class="t-d">↓ 24 GB / 7天</span></div>
+        <div class="t-s">C:\ 可用空間 · 共 3.6 TB</div>
+        <svg class="spark" viewBox="0 0 300 34" preserveAspectRatio="none">
+          <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#5e6ad2" stop-opacity=".38"/>
+            <stop offset="1" stop-color="#5e6ad2" stop-opacity="0"/></linearGradient></defs>
+          <path d="M0 6 L43 8 L86 7 L129 12 L172 15 L215 14 L258 21 L300 26 L300 34 L0 34 Z" fill="url(#sg)"/>
+          <path d="M0 6 L43 8 L86 7 L129 12 L172 15 L215 14 L258 21 L300 26"
+                fill="none" stroke="#5e6ad2" stroke-width="1.8"/>
+        </svg>
+        <div class="t-list">
+          <div class="t-li"><span>Docker VHDX</span><b class="mono">446.0 GB</b></div>
+          <div class="t-li"><span>建置快取</span><b class="mono">74.0 GB</b></div>
+          <div class="t-li"><span>Windows 垃圾</span><b class="mono">12.4 GB</b></div>
+        </div>
+        <div class="t-btns"><span class="t-btn">快速清理</span><span class="t-btn g">開啟主視窗</span></div>
+      </div>
+      <p class="note">
+        <b>常駐行為</b><br>
+        • 每 30 分鐘背景取樣一次，只讀不寫，不喚醒 Docker。<br>
+        • 圖示會依剩餘空間變色：<code>正常</code> 靛藍、<code>&lt;15%</code> 琥珀、<code>&lt;7%</code> 紅。<br>
+        • 建置快取超過門檻（預設 20 GB）時跳一次通知，不重複騷擾。<br>
+        • 「快速清理」= 安全層級，只清建置快取與懸空層，<b>不碰容器、不碰 Volume</b>。<br>
+        • 迷你走勢圖顯示近 7 天可用空間變化，看得出是誰在偷偷長大。<br><br>
+        <b>需要提權的動作</b>（VHDX 壓縮）會單獨跳一次 UAC，其餘操作全程免提權。
+      </p>
+    </div>
+  </section>
+</div>
+</body>
+</html>

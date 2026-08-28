@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build/icon*.png
+build/icon.ico
+assets/tray-*.png
+*.log
+.DS_Store
+Thumbs.db

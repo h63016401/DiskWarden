@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
+<title>DiskWarden</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+
+  <aside class="side">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 512 512" width="24" height="24" aria-hidden="true">
+        <circle cx="256" cy="256" r="132" fill="none" stroke="#2b2d37" stroke-width="30"/>
+        <circle cx="256" cy="256" r="132" fill="none" stroke="#5e6ad2" stroke-width="30"
+                stroke-linecap="round" stroke-dasharray="605 829" transform="rotate(125 256 256)"/>
+        <g stroke="#eceefb" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <path d="M256 150 V 216"/><path d="M218 182 L256 220 L294 182"/>
+          <path d="M256 362 V 296"/><path d="M218 330 L256 292 L294 330"/>
+        </g>
+        <rect x="182" y="244" width="148" height="24" rx="12" fill="#eceefb"/>
+      </svg>
+      <span>DiskWarden</span>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button class="nav-i on" data-view="overview">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        總覽
+      </button>
+      <button class="nav-i" data-view="docker">
+        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>
+        Docker
+      </button>
+      <button class="nav-i" data-view="windows">
+        <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
+        Windows 垃圾
+      </button>
+      <button class="nav-i" data-view="settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2v.2a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.6 1.7 1.7 0 00-1.9.4l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00-1.2-2.9H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1.1 1.7 1.7 0 00-.4-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H10a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V10a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+        設定
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="drive" id="driveBox">
+        <div class="drive-top"><span id="driveLetter">C:</span><span id="drivePct" class="mono">—</span></div>
+        <div class="drive-bar"><i id="driveFill" style="width:0%"></i></div>
+        <div class="drive-sub"><span id="driveFree">掃描中…</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- ===================== OVERVIEW / LISTS ===================== -->
+    <section class="view on" id="view-overview">
+      <header class="head">
+        <div>
+          <div class="head-l">可回收空間</div>
+          <div class="head-v mono" id="kpiTotal">—</div>
+          <div class="head-s" id="kpiSub">按下「重新掃描」開始</div>
+        </div>
+        <div class="head-acts">
+          <button class="btn ghost" id="btnRescan">重新掃描</button>
+          <button class="btn" id="btnClean" disabled>清理選取項目</button>
+        </div>
+      </header>
+
+      <div class="cards" id="cards"></div>
+
+      <div class="listwrap">
+        <div class="list-head">
+          <label class="chk-l"><span class="chk" id="chkAll" role="checkbox" tabindex="0"></span></label>
+          <span>項目</span><span class="ta-r">大小</span><span class="ta-c">風險</span>
+        </div>
+        <div id="list" class="list"></div>
+        <div class="empty" id="listEmpty" hidden>沒有找到可回收的項目。</div>
+      </div>
+
+      <div class="selbar" id="selbar" hidden>
+        <span id="selText" class="mono"></span>
+        <span class="sp"></span>
+        <button class="btn small ghost" id="btnSelSafe">只選安全項目</button>
+        <button class="btn small ghost" id="btnSelNone">取消全選</button>
+      </div>
+    </section>
+
+    <!-- ===================== SETTINGS ===================== -->
+    <section class="view" id="view-settings">
+      <header class="head"><div><div class="head-l">設定</div>
+        <div class="head-s">變更會立即套用</div></div></header>
+      <div class="setgrid">
+        <label class="setrow"><span><b>開機時自動啟動</b><i>登入 Windows 後常駐於系統匣</i></span>
+          <input type="checkbox" id="setAuto"></label>
+        <label class="setrow"><span><b>啟動時最小化</b><i>自動啟動時不彈出主視窗</i></span>
+          <input type="checkbox" id="setMin"></label>
+        <label class="setrow"><span><b>顯示通知</b><i>空間偏低或快取過大時提醒一次</i></span>
+          <input type="checkbox" id="setNotif"></label>
+        <label class="setrow"><span><b>背景取樣間隔</b><i>分鐘。只讀取容量，不會喚醒 Docker</i></span>
+          <input type="number" id="setInterval" min="5" max="720" class="num"></label>
+        <label class="setrow"><span><b>建置快取警示門檻</b><i>GB。超過就提醒可以清理</i></span>
+          <input type="number" id="setCache" min="1" max="500" class="num"></label>
+        <label class="setrow"><span><b>可用空間警示門檻</b><i>%。低於此比例時警告</i></span>
+          <input type="number" id="setFree" min="1" max="90" class="num"></label>
+      </div>
+      <div class="setfoot">
+        <button class="btn ghost small" id="btnLogs">開啟資料與紀錄資料夾</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ===================== PROGRESS OVERLAY ===================== -->
+<div class="overlay" id="overlay" hidden>
+  <div class="panel">
+    <div class="p-title" id="pTitle">清理中…</div>
+    <div class="p-bar"><i id="pFill" style="width:0%"></i></div>
+    <pre class="p-log" id="pLog"></pre>
+    <div class="p-acts"><button class="btn" id="pClose" hidden>完成</button></div>
+  </div>
+</div>
+
+<!-- ===================== CONFIRM DIALOG ===================== -->
+<div class="overlay" id="confirm" hidden>
+  <div class="panel">
+    <div class="p-title" id="cTitle">請確認</div>
+    <div class="c-body" id="cBody"></div>
+    <div class="p-acts">
+      <button class="btn ghost" id="cNo">取消</button>
+      <button class="btn danger" id="cYes">確定清理</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
