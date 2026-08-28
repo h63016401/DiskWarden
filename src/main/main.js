@@ -54,6 +54,23 @@ async function readHistory() {
   }
 }
 
+/** How much free space changed over the last 7 days, from the samples we
+ *  already collect. Returned with each scan so the UI can say whether the
+ *  disk is filling up rather than just how full it is right now. */
+async function freeSpaceTrend() {
+  const h = await readHistory();
+  if (h.length < 2) return null;
+  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+  const old = h.find((e) => e.at >= weekAgo) || h[0];
+  const now = h[h.length - 1];
+  if (!old || !now || old === now) return null;
+  return {
+    deltaBytes: Number(now.free) - Number(old.free),
+    days: Math.max(1, Math.round((now.at - old.at) / 86400000)),
+    samples: h.length,
+  };
+}
+
 async function pushHistory(entry) {
   const h = await readHistory();
   h.push({ ...entry, at: Date.now() });
@@ -66,14 +83,48 @@ async function pushHistory(entry) {
 
 // -------------------------------------------------------------------- tray --
 
-/** Tray icon tinted by how much room is left: indigo → amber → red. */
-function trayIcon(state) {
-  const file = path.join(ROOT, 'assets', 'tray-32.png');
-  let img = nativeImage.createFromPath(file);
-  if (img.isEmpty()) {
-    img = nativeImage.createFromPath(path.join(ROOT, 'build', 'icon-32.png'));
+/** Tray icon tinted by how much room is left: indigo -> amber -> red.
+ *  Recolouring is done here rather than by shipping three PNGs so the tint
+ *  always matches the thresholds in settings. Results are cached because the
+ *  tray is refreshed on every scan. */
+const trayIconCache = new Map();
+
+function trayIcon(freePercent) {
+  const pct = Number.isFinite(freePercent) ? freePercent : 100;
+  const level = pct < 7 ? 'crit' : pct < 15 ? 'warn' : 'ok';
+  if (trayIconCache.has(level)) return trayIconCache.get(level);
+
+  const tint = { ok: [94, 106, 210], warn: [210, 153, 34], crit: [229, 83, 75] }[level];
+
+  let img = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray-32.png'));
+  if (img.isEmpty()) img = nativeImage.createFromPath(path.join(ROOT, 'build', 'icon-32.png'));
+
+  try {
+    // Repaint the indigo ring pixels; the white arrows and dark tile stay put.
+    const size = img.getSize();
+    const buf = img.toBitmap(); // BGRA
+    for (let i = 0; i < buf.length; i += 4) {
+      const b = buf[i];
+      const g = buf[i + 1];
+      const r = buf[i + 2];
+      const a = buf[i + 3];
+      if (a < 24) continue;
+      // The ring is the only strongly blue-dominant region in the icon.
+      if (b > r + 24 && b > 70) {
+        const scale = b / 210;
+        buf[i] = Math.min(255, Math.round(tint[2] * scale));
+        buf[i + 1] = Math.min(255, Math.round(tint[1] * scale));
+        buf[i + 2] = Math.min(255, Math.round(tint[0] * scale));
+      }
+    }
+    img = nativeImage.createFromBitmap(buf, { width: size.width, height: size.height });
+  } catch {
+    // A failed tint must never cost us the tray icon itself.
   }
-  return img.resize({ width: 16, height: 16 });
+
+  const out = img.resize({ width: 16, height: 16 });
+  trayIconCache.set(level, out);
+  return out;
 }
 
 function buildTrayMenu() {
@@ -192,16 +243,39 @@ function applyAutoLaunch() {
 
 // ------------------------------------------------------------------- logic --
 
-async function doScan() {
-  const res = await scanner.scanAll();
-  lastScan = res;
-  refreshTray();
-  win?.webContents.send('scan-update', res);
-  if (res.drive) {
-    await pushHistory({ free: res.drive.free, total: res.drive.total, reclaimable: res.totals.reclaimable });
+// A scan reads `docker system df`, which reports half-finished state while a
+// prune is running. Serialise everything through this promise so the periodic
+// sampler cannot interleave with a cleanup the user started — and so a caller
+// that arrives mid-scan waits for that scan rather than getting null back.
+let busy = false;
+let inFlight = null;
+
+async function doScan({ force = false } = {}) {
+  if (busy && !force) {
+    // Join the running scan instead of returning lastScan, which is still
+    // null during startup and would reach the renderer as a broken result.
+    if (inFlight) return inFlight;
+    if (lastScan) return lastScan;
   }
-  maybeNotify(res);
-  return res;
+  busy = true;
+  inFlight = (async () => {
+    try {
+      const res = await scanner.scanAll();
+      lastScan = res;
+      refreshTray();
+      if (res.drive) {
+        await pushHistory({ free: res.drive.free, total: res.drive.total, reclaimable: res.totals.reclaimable });
+        res.trend = await freeSpaceTrend();
+      }
+      win?.webContents.send('scan-update', res);
+      maybeNotify(res);
+      return res;
+    } finally {
+      busy = false;
+      inFlight = null;
+    }
+  })();
+  return inFlight;
 }
 
 let lastNotifyKey = '';
@@ -263,24 +337,38 @@ ipcMain.handle('clean', async (_e, ids) => {
 
   const send = (p) => win?.webContents.send('progress', p);
 
-  const batch = await cleaner.runBatch(unprivileged, send);
-  let elevatedFreed = 0;
+  // Hold the lock for the whole operation so the sampler cannot read Docker
+  // mid-prune and push a nonsense total into the UI.
+  busy = true;
+  let batch;
   const elevatedResults = [];
+  let elevatedFreed = 0;
+  try {
+    batch = await cleaner.runBatch(unprivileged, send);
 
-  if (elevated.length) {
-    send({ phase: 'log', message: '需要系統管理員權限，請在 UAC 視窗按「是」…' });
-    const r = await cleaner.runElevatedWindows(elevated.map((i) => i.id));
-    if (r.ok) {
-      for (const x of r.results) {
-        elevatedFreed += Number(x.freed) || 0;
-        elevatedResults.push({ id: x.id, name: elevated.find((e) => e.id === x.id)?.name || x.id, ok: x.ok, freed: Number(x.freed) || 0, note: x.note });
+    if (elevated.length) {
+      send({ phase: 'log', message: '需要系統管理員權限，請在 UAC 視窗按「是」…' });
+      const r = await cleaner.runElevatedWindows(elevated.map((i) => i.id));
+      if (r.ok) {
+        for (const x of r.results) {
+          elevatedFreed += Number(x.freed) || 0;
+          elevatedResults.push({
+            id: x.id,
+            name: elevated.find((e) => e.id === x.id)?.name || x.id,
+            ok: x.ok,
+            freed: Number(x.freed) || 0,
+            note: x.note,
+          });
+        }
+      } else {
+        elevatedResults.push({ id: 'elevated', name: '提權項目', ok: false, freed: 0, note: r.error });
       }
-    } else {
-      elevatedResults.push({ id: 'elevated', name: '提權項目', ok: false, freed: 0, note: r.error });
     }
+  } finally {
+    busy = false;
   }
 
-  const after = await doScan();
+  const after = await doScan({ force: true });
   return {
     freed: batch.freed + elevatedFreed,
     results: [...batch.results, ...elevatedResults],
@@ -298,7 +386,13 @@ ipcMain.handle('compact', async (_e, ids) => {
   const send = (p) => win?.webContents.send('progress', p);
   send({ phase: 'log', message: '正在關閉 Docker 與 WSL…（需要 UAC 授權）' });
 
-  const r = await cleaner.compactVhdx(paths, { restartDocker: true });
+  busy = true;
+  let r;
+  try {
+    r = await cleaner.compactVhdx(paths, { restartDocker: true });
+  } finally {
+    busy = false;
+  }
   if (!r.ok) return { ok: false, error: r.error };
 
   const freed = r.results.reduce((a, b) => a + (Number(b.saved) || 0), 0);
@@ -306,7 +400,7 @@ ipcMain.handle('compact', async (_e, ids) => {
 
   // Give the engine and restart policies time before re-measuring.
   await new Promise((res) => setTimeout(res, 25000));
-  const after = await doScan();
+  const after = await doScan({ force: true });
   return { ok: true, freed, results: r.results, scan: after };
 });
 
@@ -319,15 +413,7 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   refreshTray();
   return settings;
 });
-ipcMain.handle('history:get', () => readHistory());
 ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
-ipcMain.handle('window:hide', () => win?.hide());
-ipcMain.handle('window:action', (_e, a) => {
-  if (!win) return;
-  if (a === 'minimize') win.minimize();
-  else if (a === 'maximize') (win.isMaximized() ? win.unmaximize() : win.maximize());
-  else if (a === 'close') win.hide();
-});
 
 // ------------------------------------------------------------------- boot ---
 

@@ -2,7 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 // The renderer gets a narrow, named API — never ipcRenderer itself, and never
-// anything that takes a raw filesystem path.
+// anything that takes a raw filesystem path. Keep this list to what the UI
+// actually calls; every extra entry is attack surface for no benefit.
 contextBridge.exposeInMainWorld('dw', {
   scan: () => ipcRenderer.invoke('scan'),
   clean: (ids) => ipcRenderer.invoke('clean', ids),
@@ -10,10 +11,7 @@ contextBridge.exposeInMainWorld('dw', {
   restartRisk: () => ipcRenderer.invoke('restart-risk'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
-  getHistory: () => ipcRenderer.invoke('history:get'),
   openLogFolder: () => ipcRenderer.invoke('open-logs'),
-  minimizeToTray: () => ipcRenderer.invoke('window:hide'),
-  windowAction: (a) => ipcRenderer.invoke('window:action', a),
 
   onProgress: (cb) => {
     const h = (_e, p) => cb(p);

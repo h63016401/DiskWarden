@@ -50,9 +50,16 @@ function renderCards() {
     <div class="c-s">暫存・快取・傾印</div></div>`);
   if (s.drive) {
     const pct = (s.drive.free / s.drive.total) * 100;
+    let trendLine = `共 ${bytes(s.drive.total)}・剩 ${pct.toFixed(0)}%`;
+    if (s.trend && Math.abs(s.trend.deltaBytes) > 100 * 1024 * 1024) {
+      const d = s.trend.deltaBytes;
+      const arrow = d < 0 ? '↓' : '↑';
+      const cls = d < 0 ? 'down' : 'up';
+      trendLine = `<span class="${cls}">${arrow} ${bytes(Math.abs(d))} / ${s.trend.days} 天</span>`;
+    }
     cards.push(`<div class="card"><div class="c-l">${s.drive.letter} 可用空間</div>
       <div class="c-v mono">${bytes(s.drive.free)}</div>
-      <div class="c-s">共 ${bytes(s.drive.total)}・剩 ${pct.toFixed(0)}%</div></div>`);
+      <div class="c-s">${trendLine}</div></div>`);
   }
   box.innerHTML = cards.join('');
 }
@@ -200,6 +207,10 @@ async function doScan() {
   try {
     const res = await window.dw.scan();
     applyScan(res);
+    hideBanner();
+  } catch (e) {
+    // A scan that throws used to leave an empty screen with no explanation.
+    showBanner(`掃描失敗：${e.message || e}`);
   } finally {
     state.busy = false;
     $('btnRescan').textContent = '重新掃描';
@@ -208,7 +219,19 @@ async function doScan() {
   }
 }
 
+function showBanner(msg) {
+  const el = $('banner');
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+}
+function hideBanner() {
+  const el = $('banner');
+  if (el) el.hidden = true;
+}
+
 function applyScan(res) {
+  if (!res || !Array.isArray(res.items)) return;
   state.scan = res;
   // Keep selections that still exist; new findings start UNCHECKED by design.
   const ids = new Set(res.items.map((i) => i.id));

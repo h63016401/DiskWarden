@@ -82,6 +82,8 @@ body{
 .c-l{font-size:11px;color:var(--dim);margin-bottom:6px}
 .c-v{font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.1}
 .c-s{font-size:11px;color:var(--dim2);margin-top:5px}
+.c-s .down{color:#f0883e}
+.c-s .up{color:var(--ok)}
 
 /* ---------------- list ---------------- */
 .listwrap{background:var(--s1);border:1px solid var(--line);border-radius:11px;overflow:hidden}
@@ -124,6 +126,11 @@ body{
 
 .empty{padding:34px;text-align:center;color:var(--dim2);font-size:13px}
 .empty[hidden]{display:none}
+
+.banner[hidden]{display:none}
+.banner{background:rgba(229,83,75,.1);border:1px solid rgba(229,83,75,.32);
+        color:#f0a49e;border-radius:9px;padding:11px 14px;margin-bottom:14px;
+        font-size:12.5px;line-height:1.6}
 
 .selbar[hidden]{display:none}
 .selbar{display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 14px;
