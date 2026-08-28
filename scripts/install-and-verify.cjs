@@ -2,11 +2,14 @@
 //
 // Why this is not just `installer /S && sleep 12 && launch <exe>`:
 //
-// 1. Launching a GUI exe in the FOREGROUND from bash never returns — bash
-//    waits for the window to close. A background session doing that hangs
-//    forever and only ends when something kills it, which is where the
-//    stray "exit 127" notifications came from. Reproduced directly: the exe
-//    existed and the app started, and the shell still sat there.
+// 1. Launching a GUI exe in the FOREGROUND from bash does not return — bash
+//    waits for the window to close. Reproduced directly: after the same sleep
+//    the exe existed at 235 MB and the app was running, and the shell still
+//    sat there until killed 178s later. Background sessions written that way
+//    hang indefinitely and get torn down by whatever cleans up next, which is
+//    where the stray non-zero exits came from. (The exact 127 was never
+//    reproducible in isolation — five variants all reported 0 — so the hang
+//    is the established fact, not the specific code.)
 // 2. NSIS returns exit 0 when the installer STARTS, not when it finishes, so
 //    a fixed sleep is guessing at a duration rather than waiting for a signal.
 //
