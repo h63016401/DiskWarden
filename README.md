@@ -86,7 +86,9 @@ npm start           # 直接執行不打包
 
 ## 技術細節
 
-Electron 33 + 原生 Windows API。沒有前端框架，渲染層不碰 Node（`contextIsolation` 開啟，只透過具名 IPC 通道溝通）。
+Electron 43 + 原生 Windows API。沒有前端框架，渲染層不碰 Node（`contextIsolation` 開啟，只透過具名 IPC 通道溝通）。
+
+`npm audit` 為零漏洞。相依套件保持在受支援的版本內 —— Electron 的每個大版本只維護約六個月，過期版本不再收安全性修補，而這個工具是常駐在系統匣的，不能用 EOL 的執行環境。
 
 幾個踩過的坑，寫在這裡免得以後再踩：
 
@@ -95,6 +97,7 @@ Electron 33 + 原生 Windows API。沒有前端框架，渲染層不碰 Node（`
 - **`hiberfil.sys` 對非提權的 .NET API 隱形**，只能從登錄檔的電源設定推算大小。
 - **PowerShell 的 `[Math]::Max(0, $x)` 會把 0 推論成 Int32**，超過 2 GB 的位元組數直接溢位。
 - **壓縮前必須確認 `wsl --shutdown` 真的完成**，VM 還活著時 VHDX 被鎖住，壓縮會靜默無效。
+- **開發版啟動即退出，多半不是程式壞了** —— 是已安裝版正在系統匣佔著 single-instance 鎖。先結束它再跑 `npm start`。
 
 ---
 

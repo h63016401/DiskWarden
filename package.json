@@ -15,10 +15,10 @@
     "verify": "node scripts/verify-build.mjs"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^43.4.1",
+    "electron-builder": "^26.15.3",
     "png-to-ico": "^2.1.8",
-    "sharp": "^0.33.5"
+    "sharp": "^0.35.4"
   },
   "build": {
     "appId": "com.chihhao.diskwarden",
@@ -60,7 +60,8 @@
     }
   },
   "allowScripts": {
-    "electron@33.4.11": true,
-    "sharp@0.33.5": true
+    "electron@43.4.1": true,
+    "sharp@0.35.4": true,
+    "electron-winstaller@5.4.0": true
   }
 }
