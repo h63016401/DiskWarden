@@ -1,12 +1,17 @@
 // Install the freshly built package and verify it actually came up.
 //
-// Why this is not just `installer /S && sleep 12 && launch`:
-// NSIS returns exit 0 when the installer *starts*, not when it finishes. While
-// it unpacks ~235 MB it deletes and recreates DiskWarden.exe, so a hardcoded
-// sleep can land in the window where the path does not exist — which is
-// exactly how a launch line failed with exit 127. The installer launches the
-// app itself anyway, so the job here is to WAIT for the install to settle and
-// then confirm, not to race it.
+// Why this is not just `installer /S && sleep 12 && launch <exe>`:
+//
+// 1. Launching a GUI exe in the FOREGROUND from bash never returns — bash
+//    waits for the window to close. A background session doing that hangs
+//    forever and only ends when something kills it, which is where the
+//    stray "exit 127" notifications came from. Reproduced directly: the exe
+//    existed and the app started, and the shell still sat there.
+// 2. NSIS returns exit 0 when the installer STARTS, not when it finishes, so
+//    a fixed sleep is guessing at a duration rather than waiting for a signal.
+//
+// So: detach the launch (never block on a GUI process), and poll for real
+// state instead of sleeping.
 //
 // Usage: node scripts/install-and-verify.cjs [--fresh]
 //   --fresh  removes settings.json first, to test first-run behaviour
