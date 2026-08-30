@@ -3,9 +3,11 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, shel
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const { execFile } = require('node:child_process');
 
 const scanner = require('./scanner');
 const cleaner = require('./cleaner');
+const analyzer = require('./analyzer');
 const { bytes } = require('./util');
 const { LANGUAGES, resolveSystemLocale, translate, CATALOGUES } = require('../shared/i18n');
 
@@ -445,9 +447,183 @@ ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
 // without a round-trip per string.
 ipcMain.handle('i18n:catalogues', () => CATALOGUES);
 
+// ------------------------------------------------------------- analyser ---
+
+// Analysis runs for minutes, so it is a job with a handle rather than a
+// request/response: the renderer starts it, receives progress, and can cancel.
+let analysisCancel = null;
+let lastAnalysis = null;
+
+ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
+  if (analysisCancel) analysisCancel.cancel(); // supersede any running walk
+  const cancel = new analyzer.Cancel();
+  analysisCancel = cancel;
+
+  const send = (p) => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.send('analyze:progress', p);
+  };
+
+  try {
+    const res = await analyzer.analyze(root, {
+      depth: depth ?? 4,
+      topFiles: 200,
+      cancel,
+      onProgress: send,
+    });
+    if (cancel.cancelled) return { ok: false, cancelled: true };
+
+    lastAnalysis = res;
+    return {
+      ok: true,
+      root: res.root,
+      largest: res.largest,
+      stats: res.stats,
+      dupCandidates: res.sizeGroups.length,
+    };
+  } catch (e) {
+    return { ok: false, errorText: e.message };
+  } finally {
+    if (analysisCancel === cancel) analysisCancel = null;
+  }
+});
+
+ipcMain.handle('analyze:cancel', () => {
+  analysisCancel?.cancel();
+  return { ok: true };
+});
+
+ipcMain.handle('analyze:drives', () => analyzer.listDrives());
+
+// Down-sampled history for the trend chart. Sending 4500 raw samples to draw
+// a 600px-wide sparkline would be ~4000 points the chart cannot resolve.
+ipcMain.handle('history:series', async () => {
+  const h = await readHistory();
+  if (h.length < 2) return { points: [] };
+  const MAX = 180;
+  const step = Math.max(1, Math.ceil(h.length / MAX));
+  const points = [];
+  for (let i = 0; i < h.length; i += step) {
+    points.push({ at: h[i].at, free: Number(h[i].free) || 0 });
+  }
+  const last = h[h.length - 1];
+  if (points[points.length - 1]?.at !== last.at) {
+    points.push({ at: last.at, free: Number(last.free) || 0 });
+  }
+  return { points, total: h.length };
+});
+
+ipcMain.handle('analyze:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    properties: ['openDirectory'],
+    title: t('an.pickTitle'),
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+// Duplicate detection reuses the size collisions from the last walk, so it
+// never re-reads the tree.
+ipcMain.handle('analyze:duplicates', async () => {
+  if (!lastAnalysis) return { ok: false, errorText: 'no analysis' };
+  const cancel = new analyzer.Cancel();
+  analysisCancel = cancel;
+  try {
+    const r = await analyzer.findDuplicates(lastAnalysis.sizeGroups, {
+      cancel,
+      onProgress: (p) => {
+        if (win && !win.isDestroyed()) win.webContents.send('analyze:dupProgress', p);
+      },
+    });
+    return { ok: true, ...r };
+  } finally {
+    if (analysisCancel === cancel) analysisCancel = null;
+  }
+});
+
+// Deleting analysed files goes through the recycle bin, never a hard unlink:
+// these are the user's own documents, not caches we know are disposable.
+ipcMain.handle('analyze:trash', async (_e, paths) => {
+  const done = [];
+  let freed = 0;
+  for (const p of Array.isArray(paths) ? paths : []) {
+    try {
+      const st = await fsp.stat(p);
+      await shell.trashItem(p);
+      freed += st.size;
+      done.push({ path: p, ok: true });
+    } catch (e) {
+      done.push({ path: p, ok: false, note: e.message });
+    }
+  }
+  return { ok: true, freed, results: done };
+});
+
+// ------------------------------------------------------ scheduled clean ---
+
+// Registered with Windows Task Scheduler rather than an in-app timer, because
+// a weekly clean that only runs while the window happens to be open is not a
+// schedule. --auto-clean makes the app run headless and exit.
+const TASK_NAME = 'DiskWarden Weekly Clean';
+
+function runSchtasks(args) {
+  return new Promise((resolve) => {
+    execFile('schtasks.exe', args, { windowsHide: true }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || err?.message || '') });
+    });
+  });
+}
+
+ipcMain.handle('schedule:get', async () => {
+  const r = await runSchtasks(['/Query', '/TN', TASK_NAME]);
+  return { enabled: r.ok };
+});
+
+ipcMain.handle('schedule:set', async (_e, enabled) => {
+  if (!enabled) {
+    const r = await runSchtasks(['/Delete', '/TN', TASK_NAME, '/F']);
+    return { ok: r.ok || /cannot find/i.test(r.err), enabled: false };
+  }
+  const exe = app.getPath('exe');
+  const r = await runSchtasks([
+    '/Create', '/TN', TASK_NAME,
+    '/TR', `"${exe}" --auto-clean`,
+    '/SC', 'WEEKLY', '/D', 'SUN', '/ST', '03:00',
+    '/F',
+  ]);
+  return { ok: r.ok, enabled: r.ok, detail: r.ok ? '' : r.err };
+});
+
 // ------------------------------------------------------------------- boot ---
 
-if (!app.requestSingleInstanceLock()) {
+// Headless mode for the scheduled task: clean the safe items, log, exit. No
+// window, no tray, no single-instance fight with a copy already in the tray.
+if (process.argv.includes('--auto-clean')) {
+  app.whenReady().then(async () => {
+    let summary = 'no items';
+    try {
+      // `settings` is already populated at module load, so there is nothing
+      // to await here.
+      const scan = await scanner.scanAll();
+      const safe = scan.items.filter((i) => i.risk === 'safe' && !i.needsAdmin);
+      if (safe.length) {
+        const r = await cleaner.runBatch(safe, () => {});
+        summary = `freed ${bytes(r.freed)} from ${safe.length} item(s)`;
+        // Same shape the sampler writes ({free, at}), so the trend line picks
+        // an auto-clean up like any other sample.
+        await pushHistory({ free: scan.drive?.free ?? 0, autoClean: r.freed });
+      }
+    } catch (e) {
+      summary = `failed: ${e.message}`;
+    }
+    try {
+      await fsp.appendFile(
+        path.join(USER_DIR, 'auto-clean.log'),
+        `${new Date().toISOString()}  ${summary}\n`
+      );
+    } catch { /* logging must never block exit */ }
+    app.exit(0);
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => showWindow());

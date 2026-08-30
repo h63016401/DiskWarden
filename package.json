@@ -15,7 +15,10 @@
     "verify": "node scripts/verify-build.mjs",
     "verify:i18n": "node scripts/verify-i18n.mjs",
     "shoot": "node scripts/shoot-docs.mjs",
-    "install:verify": "node scripts/install-and-verify.cjs"
+    "install:verify": "node scripts/install-and-verify.cjs",
+    "verify:analyze": "node scripts/verify-analyze.mjs",
+    "verify:sunburst": "node scripts/verify-sunburst.cjs",
+    "shoot:analyze": "node scripts/shoot-analyze.mjs"
   },
   "devDependencies": {
     "electron": "^43.4.1",

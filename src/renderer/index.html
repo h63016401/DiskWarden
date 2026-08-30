@@ -6,6 +6,8 @@
       content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
 <title>DiskWarden</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="analyze.css">
 </head>
 <body>
 <div class="shell">
@@ -36,6 +38,10 @@
       </button>
       <button class="nav-i" data-view="windows" data-i18n-text="nav.windows">
         <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
+        
+      </button>
+      <button class="nav-i" data-view="analyze" data-i18n-text="nav.analyze">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.4"/><path d="M12 3v5.6M21 12h-5.6M12 21v-5.6M3 12h5.6"/></svg>
         
       </button>
       <button class="nav-i" data-view="settings" data-i18n-text="nav.settings">
@@ -70,6 +76,14 @@
 
       <div class="cards" id="cards"></div>
 
+      <div class="trend" id="trendBox" hidden>
+        <div class="trend-head">
+          <span data-i18n="trend.title"></span>
+          <span class="mono" id="trendStat"></span>
+        </div>
+        <svg class="trend-svg" id="trendSvg" viewBox="0 0 600 90" preserveAspectRatio="none"></svg>
+      </div>
+
       <div class="banner" id="banner" hidden></div>
 
       <div class="listwrap">
@@ -86,6 +100,74 @@
         <span class="sp"></span>
         <button class="btn small ghost" id="btnSelSafe" data-i18n="btn.selSafe"></button>
         <button class="btn small ghost" id="btnSelNone" data-i18n="btn.selNone"></button>
+      </div>
+    </section>
+
+    <!-- ===================== ANALYZE ===================== -->
+    <section class="view" id="view-analyze">
+      <header class="head">
+        <div>
+          <div class="head-l" data-i18n="an.title"></div>
+          <div class="head-v mono" id="anTotal">—</div>
+          <div class="head-s" id="anSub"></div>
+        </div>
+        <div class="head-acts">
+          <button class="btn ghost" id="btnPickFolder" data-i18n="an.pickFolder"></button>
+          <button class="btn ghost" id="btnScanDrive" data-i18n="an.scanDrive"></button>
+          <button class="btn danger" id="btnAnCancel" hidden data-i18n="an.cancel"></button>
+        </div>
+      </header>
+
+      <div class="an-live" id="anLive" hidden>
+        <div class="an-live-top">
+          <span class="spinner"></span>
+          <span id="anLiveText" class="mono"></span>
+        </div>
+        <div class="drive-bar bar-indet" id="anLiveBar"></div>
+        <div class="an-live-path mono" id="anLivePath"></div>
+      </div>
+
+      <div class="an-empty" id="anEmpty">
+        <svg viewBox="0 0 24 24" class="an-empty-ico"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.4"/><path d="M12 3v5.6M21 12h-5.6M12 21v-5.6M3 12h5.6"/></svg>
+        <p data-i18n="an.emptyHint"></p>
+      </div>
+
+      <div class="an-grid" id="anGrid" hidden>
+        <div class="an-chart">
+          <div class="crumbs" id="anCrumbs"></div>
+          <div class="sun-wrap" id="sunWrap">
+            <div class="sun-center" id="sunCenter">
+              <div class="sun-c-name" id="sunCName"></div>
+              <div class="sun-c-size mono" id="sunCSize"></div>
+              <div class="sun-c-pct mono" id="sunCPct"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="an-side">
+          <div class="an-tabs">
+            <button class="an-tab on" data-antab="folders" data-i18n="an.tab.folders"></button>
+            <button class="an-tab" data-antab="files" data-i18n="an.tab.files"></button>
+            <button class="an-tab" data-antab="dupes" data-i18n="an.tab.dupes"></button>
+          </div>
+
+          <div class="an-pane on" id="anPane-folders"><div class="an-list" id="anFolders"></div></div>
+          <div class="an-pane" id="anPane-files"><div class="an-list" id="anFiles"></div></div>
+          <div class="an-pane" id="anPane-dupes">
+            <div class="an-dup-head">
+              <button class="btn small" id="btnFindDupes" data-i18n="an.findDupes"></button>
+              <span id="anDupStat" class="mono"></span>
+            </div>
+            <div class="an-list" id="anDupes"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="selbar" id="anSelbar" hidden>
+        <span id="anSelText" class="mono"></span>
+        <span class="sp"></span>
+        <button class="btn small ghost" id="btnAnSelNone" data-i18n="btn.selNone"></button>
+        <button class="btn small danger" id="btnAnTrash" data-i18n="an.trash"></button>
       </div>
     </section>
 
@@ -108,6 +190,8 @@
           <input type="number" id="setCache" min="1" max="500" class="num"></label>
         <label class="setrow"><span><b data-i18n="set.free"></b><i data-i18n="set.free.sub"></i></span>
           <input type="number" id="setFree" min="1" max="90" class="num"></label>
+        <label class="setrow"><span><b data-i18n="set.sched"></b><i data-i18n="set.sched.sub"></i></span>
+          <input type="checkbox" id="setSched"></label>
       </div>
       <div class="setfoot">
         <button class="btn ghost small" id="btnLogs" data-i18n="btn.openData"></button>
@@ -138,6 +222,8 @@
   </div>
 </div>
 
+<script src="sunburst.js"></script>
+<script src="analyze.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

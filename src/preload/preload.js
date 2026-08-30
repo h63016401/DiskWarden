@@ -14,6 +14,28 @@ contextBridge.exposeInMainWorld('dw', {
   getCatalogues: () => ipcRenderer.invoke('i18n:catalogues'),
   openLogFolder: () => ipcRenderer.invoke('open-logs'),
 
+  // Disk analysis
+  analyzeStart: (root, depth) => ipcRenderer.invoke('analyze:start', { root, depth }),
+  analyzeCancel: () => ipcRenderer.invoke('analyze:cancel'),
+  analyzeDrives: () => ipcRenderer.invoke('analyze:drives'),
+  pickFolder: () => ipcRenderer.invoke('analyze:pickFolder'),
+  findDuplicates: () => ipcRenderer.invoke('analyze:duplicates'),
+  trashFiles: (paths) => ipcRenderer.invoke('analyze:trash', paths),
+  historySeries: () => ipcRenderer.invoke('history:series'),
+  getSchedule: () => ipcRenderer.invoke('schedule:get'),
+  setSchedule: (on) => ipcRenderer.invoke('schedule:set', on),
+
+  onAnalyzeProgress: (cb) => {
+    const h = (_e, p) => cb(p);
+    ipcRenderer.on('analyze:progress', h);
+    return () => ipcRenderer.removeListener('analyze:progress', h);
+  },
+  onDupProgress: (cb) => {
+    const h = (_e, p) => cb(p);
+    ipcRenderer.on('analyze:dupProgress', h);
+    return () => ipcRenderer.removeListener('analyze:dupProgress', h);
+  },
+
   onProgress: (cb) => {
     const h = (_e, p) => cb(p);
     ipcRenderer.on('progress', h);

@@ -206,10 +206,17 @@ $('nav').addEventListener('click', (e) => {
   document.querySelectorAll('.nav-i').forEach((n) => n.classList.toggle('on', n === b));
   const v = b.dataset.view;
   state.view = v;
-  const isSettings = v === 'settings';
-  $('view-overview').classList.toggle('on', !isSettings);
-  $('view-settings').classList.toggle('on', isSettings);
-  if (!isSettings) renderList();
+
+  // overview/docker/windows are the same section with a different filter;
+  // settings and analyze have sections of their own. Anything without a
+  // matching section falls back to the overview list.
+  const own = { settings: 'view-settings', analyze: 'view-analyze' };
+  const target = own[v] || 'view-overview';
+  document.querySelectorAll('.view').forEach((sec) => {
+    sec.classList.toggle('on', sec.id === target);
+  });
+
+  if (target === 'view-overview') renderList();
 });
 
 $('list').addEventListener('click', (e) => {
@@ -270,10 +277,14 @@ async function doScan() {
   }
 }
 
-function showBanner(msg) {
+function showBanner(msg, tone = 'error') {
   const el = $('banner');
   if (!el) return;
   el.textContent = msg;
+  // The banner started as an error-only surface; analysis reuses it to report
+  // successful deletions, which should not be painted as a failure.
+  el.classList.toggle('ok', tone === 'ok');
+  el.classList.toggle('warn', tone === 'warn');
   el.hidden = false;
 }
 function hideBanner() {
@@ -469,6 +480,11 @@ async function loadSettings() {
   $('setCache').value = s.notifyBuildCacheGB;
   $('setFree').value = s.notifyFreePercent;
 
+  try {
+    const sched = await window.dw.getSchedule();
+    $('setSched').checked = !!sched.enabled;
+  } catch { /* schtasks unavailable; leave unchecked */ }
+
   applyStaticI18n();
   // The "system default" label is itself translated, so refresh it in place.
   if (sel && sel.options.length) sel.options[0].textContent = t('set.lang.system');
@@ -501,6 +517,15 @@ bindNum('setInterval', 'sampleMinutes');
 bindNum('setCache', 'notifyBuildCacheGB');
 bindNum('setFree', 'notifyFreePercent');
 
+// The weekly clean is a Windows scheduled task, not a setting we persist —
+// the OS is the source of truth, so read it back rather than assuming.
+$('setSched').addEventListener('change', async (e) => {
+  const want = e.target.checked;
+  const r = await window.dw.setSchedule(want);
+  e.target.checked = r.enabled;
+  if (!r.ok) showBanner(t('set.schedFail', { msg: r.detail || '' }));
+});
+
 // -------------------------------------------------------------------- boot --
 
 (async () => {
@@ -510,9 +535,16 @@ bindNum('setFree', 'notifyFreePercent');
   } catch {
     state.catalogues = {};
   }
+
+  // The analyze view lives in its own file and borrows these rather than
+  // keeping a second copy of the formatting and dialog logic.
+  window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog };
+
   await loadSettings();
   $('btnRescan').textContent = t('btn.rescan');
   $('kpiSub').textContent = t('head.hint.initial');
   syncSelectionUi();
-  doScan();
+
+  window.DWAnalyze?.wire();
+  doScan().then(() => window.DWAnalyze?.paintTrend());
 })();

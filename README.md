@@ -93,6 +93,36 @@ User and system Temp, Windows Update cache, Delivery Optimization, thumbnail cac
 
 ![Settings](docs/img/en/settings.png)
 
+**Weekly automatic clean** registers a Windows scheduled task (Sundays 03:00) that runs the app headless with `--auto-clean`, clears the safe items, logs to `auto-clean.log`, and exits. It is a Task Scheduler entry rather than an in-app timer because a weekly clean that only fires while the window happens to be open is not a schedule.
+
+### Motion
+
+Durations follow a budget rather than taste — small UI 150–200ms, panels 200–300ms, view transitions 320ms, exits at ~75% of their entrance. Everything animates `transform`/`opacity` only; the sunburst repaints 100+ arcs at once and anything touching layout visibly stutters.
+
+`prefers-reduced-motion` collapses all of it. Not "less motion" — none, because a large rotating chart is exactly what that setting exists to stop. The spinner and indeterminate bar are the only survivors, since they communicate "work is happening" and have no static equivalent.
+
+---
+
+## Disk usage analysis
+
+![Disk usage](docs/img/en/analyze.png)
+
+A sunburst of where the space actually went. Pick a folder for a result in seconds, or scan the whole drive — the walk runs at roughly 30,000 files/second, so a full C: takes a minute or two and can be stopped at any point.
+
+Click a ring segment or a row to drill in; the breadcrumb walks back out. The centre always reads the segment under the pointer, so you can sweep the chart and watch the numbers rather than hunting for a tooltip.
+
+One walk produces all three tabs. Folders, largest files, and duplicate candidates come from the same traversal, because scanning the same tree three times to answer three questions about it costs three times as much for no new information.
+
+### Duplicates
+
+![Duplicates](docs/img/en/duplicates.png)
+
+Files with a unique size cannot be duplicates, so only size collisions are ever read. Those get a 64 KB head hash first, and only survivors are read end-to-end — two 4 GB files that differ in their first block are separated after 128 KB instead of 8 GB.
+
+**The first copy in each group is never selectable.** A duplicate group with every row ticked is how someone deletes the only copy they had.
+
+Deletions from this view go to the **Recycle Bin**, not a hard unlink — these are your own documents, not caches known to be disposable.
+
 ---
 
 ## Language

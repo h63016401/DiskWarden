@@ -1,0 +1,156 @@
+/* ============================================================================
+   Motion system
+   ----------------------------------------------------------------------------
+   Durations follow a budget rather than taste: small UI 150-200ms, panels
+   200-300ms, view transitions 300ms. Exits run at ~75% of their entrance,
+   because a UI that leaves slowly feels like it is lagging.
+
+   Every animation here is transform/opacity only. Animating width, height or
+   top forces layout on each frame; the sunburst redraws 60+ arcs at once and
+   would visibly stutter.
+
+   The whole file collapses under prefers-reduced-motion at the bottom. That
+   is not decoration: vestibular disorders make large moving areas genuinely
+   unpleasant, and the sunburst is a large moving area.
+   ========================================================================= */
+
+:root{
+  --dur-1:120ms;   /* color, opacity          */
+  --dur-2:180ms;   /* small UI: chips, rows   */
+  --dur-3:260ms;   /* panels, dialogs         */
+  --dur-4:320ms;   /* view transitions        */
+  --ease:cubic-bezier(.32,.72,0,1);        /* decelerate, for entrances   */
+  --ease-in:cubic-bezier(.4,0,1,1);        /* accelerate, for exits       */
+  --ease-spring:cubic-bezier(.34,1.36,.64,1); /* one overshoot, used sparingly */
+}
+
+/* ---------------------------------------------------------------- keyframes */
+
+@keyframes fade-up{
+  from{opacity:0;transform:translate3d(0,7px,0)}
+  to  {opacity:1;transform:none}
+}
+@keyframes fade-in{
+  from{opacity:0}
+  to  {opacity:1}
+}
+@keyframes pop-in{
+  from{opacity:0;transform:scale(.965)}
+  to  {opacity:1;transform:none}
+}
+@keyframes panel-in{
+  from{opacity:0;transform:translate3d(0,10px,0) scale(.985)}
+  to  {opacity:1;transform:none}
+}
+@keyframes spin{
+  to{transform:rotate(360deg)}
+}
+/* Indeterminate progress: a band that sweeps rather than a bar that fills,
+   because we genuinely do not know the total until the walk finishes. */
+@keyframes sweep{
+  0%  {transform:translateX(-100%)}
+  100%{transform:translateX(400%)}
+}
+/* Skeleton shimmer while a scan produces its first results. */
+@keyframes shimmer{
+  0%  {background-position:-360px 0}
+  100%{background-position:360px 0}
+}
+/* Used once, on the total after a successful clean. */
+@keyframes tick-pop{
+  0%  {transform:scale(1)}
+  38% {transform:scale(1.055)}
+  100%{transform:scale(1)}
+}
+@keyframes ring-draw{
+  from{stroke-dashoffset:var(--circ)}
+  to  {stroke-dashoffset:var(--target)}
+}
+
+/* ------------------------------------------------------------- entrances */
+
+/* Staggered list entrance. The delay is set inline per row (--i) so a list of
+   any length works without generating N CSS rules. Capped in JS at 14 rows —
+   past that the last row waits long enough to read as lag, not choreography. */
+.stagger{animation:fade-up var(--dur-2) var(--ease) backwards;
+         animation-delay:calc(var(--i,0) * 22ms)}
+
+.view.on{animation:fade-up var(--dur-4) var(--ease)}
+.overlay:not([hidden]){animation:fade-in var(--dur-2) var(--ease)}
+.overlay:not([hidden]) .panel{animation:panel-in var(--dur-3) var(--ease)}
+.banner:not([hidden]){animation:fade-up var(--dur-2) var(--ease)}
+.selbar:not([hidden]){animation:fade-up var(--dur-2) var(--ease)}
+
+/* ------------------------------------------------------------- indicators */
+
+.spinner{
+  width:14px;height:14px;flex:0 0 auto;border-radius:50%;
+  border:2px solid rgba(255,255,255,.16);border-top-color:var(--accent);
+  animation:spin .7s linear infinite;
+}
+
+.bar-indet{position:relative;overflow:hidden}
+.bar-indet::after{
+  content:'';position:absolute;inset:0;width:25%;border-radius:99px;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  animation:sweep 1.15s var(--ease-in) infinite;
+}
+
+.skel{
+  border-radius:6px;
+  background:linear-gradient(90deg,var(--s2) 25%,var(--s3) 50%,var(--s2) 75%);
+  background-size:720px 100%;
+  animation:shimmer 1.25s linear infinite;
+}
+.skel-row{height:13px;margin:11px 0}
+
+.pop{animation:tick-pop var(--dur-3) var(--ease-spring)}
+
+/* ------------------------------------------------------------- sunburst */
+
+.sun-seg{
+  cursor:pointer;
+  transition:opacity var(--dur-1) ease, filter var(--dur-1) ease;
+  transform-origin:center;
+}
+.sun-seg:hover{filter:brightness(1.22)}
+/* Dim every sibling instead of highlighting the target: one property change
+   on the group beats N changes on the segments. */
+.sun-wrap.hovering .sun-seg:not(:hover){opacity:.45}
+.sun-seg.entering{animation:sun-grow var(--dur-3) var(--ease) backwards;
+                  animation-delay:calc(var(--i,0) * 9ms)}
+@keyframes sun-grow{
+  from{opacity:0;transform:scale(.82)}
+  to  {opacity:1;transform:none}
+}
+.sun-center{transition:opacity var(--dur-2) ease}
+.sun-hint{animation:fade-in var(--dur-2) var(--ease)}
+
+/* Breadcrumb trail above the chart. */
+.crumb{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;
+  background:var(--s2);border:1px solid var(--line);font-size:11.5px;color:var(--dim);
+  cursor:pointer;transition:background var(--dur-1) ease,color var(--dur-1) ease;
+  animation:pop-in var(--dur-2) var(--ease) backwards;
+}
+.crumb:hover{background:var(--s3);color:var(--ink)}
+.crumb.here{color:var(--ink);border-color:var(--line2)}
+
+/* ------------------------------------------------------- reduced motion */
+
+/* Not "slightly less motion" — none. Anything that moves a large area is the
+   exact thing this setting exists to stop. Transitions stay, at a duration
+   short enough to read as instant, so state changes are still legible. */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.001ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.001ms !important;
+    scroll-behavior:auto !important;
+  }
+  /* These two communicate "work is happening" and have no static equivalent,
+     so they keep animating — slowly, and without moving position. */
+  .spinner{animation:spin 1.4s linear infinite !important}
+  .bar-indet::after{animation:none !important;width:100%;opacity:.55}
+  .skel{animation:none !important;background:var(--s2)}
+}
