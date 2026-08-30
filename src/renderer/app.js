@@ -508,6 +508,10 @@ $('setLang').addEventListener('change', async (e) => {
   $('setLang').options[0].textContent = t('set.lang.system');
   $('btnRescan').textContent = t('btn.rescan');
   renderAll();
+  // The trend chart draws its own label from history and is not part of
+  // renderAll(), so it would otherwise keep the previous language's text.
+  window.DWAnalyze?.paintTrend();
+  window.DWAnalyze?.repaint();
 });
 
 bindToggle('setAuto', 'autoLaunch');

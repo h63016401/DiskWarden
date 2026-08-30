@@ -13,13 +13,14 @@
     "dist": "npm run icons && npm run prepare-build && electron-builder --win --x64",
     "pack": "npm run icons && npm run prepare-build && electron-builder --win --x64 --dir",
     "verify": "node scripts/verify-build.mjs",
-    "verify:i18n": "node scripts/verify-i18n.mjs",
-    "shoot": "node scripts/shoot-docs.mjs",
-    "install:verify": "node scripts/install-and-verify.cjs",
-    "verify:analyze": "node scripts/verify-analyze.mjs",
+    "verify:i18n": "node scripts/with-app.cjs 9333 scripts/verify-i18n.mjs",
+    "verify:analyze": "node scripts/with-app.cjs 9555 scripts/verify-analyze.mjs",
     "verify:sunburst": "node scripts/verify-sunburst.cjs",
-    "shoot:analyze": "node scripts/shoot-analyze.mjs",
-    "verify:asar": "electron scripts/verify-asar-size.cjs"
+    "verify:asar": "electron scripts/verify-asar-size.cjs",
+    "verify:all": "npm run verify:sunburst && npm run verify:asar && npm run verify:i18n && npm run verify:analyze",
+    "shoot": "node scripts/with-app.cjs 9333 scripts/shoot-docs.mjs",
+    "shoot:analyze": "node scripts/with-app.cjs 9555 scripts/shoot-analyze.mjs",
+    "install:verify": "node scripts/install-and-verify.cjs"
   },
   "devDependencies": {
     "electron": "^43.4.1",

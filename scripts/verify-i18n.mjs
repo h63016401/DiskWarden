@@ -96,6 +96,11 @@ if (!zh.texts.some(hasCJK)) problems.push('default view has no Chinese text alth
 await evaluate(`document.querySelector('[data-view="settings"]').click()`);
 await wait(300);
 await setLang('en');
+// The trend chart is drawn from history and only on demand, so paint it before
+// checking — a language switch has to reach it too, and it was the one surface
+// that kept its old-language label when this check did not exist.
+await evaluate(`window.DWAnalyze && window.DWAnalyze.paintTrend()`);
+await wait(600);
 await evaluate(`document.querySelector('[data-view="overview"]').click()`);
 await wait(600);
 const en = await evaluate(SNAPSHOT);

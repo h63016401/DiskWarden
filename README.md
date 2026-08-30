@@ -40,16 +40,20 @@ npm start           # run without packaging
 
 ### Verification
 
-| Command | Checks | Needs the app running |
-|---|---|---|
-| `npm run verify` | packaged build matches the installed copy, ignoring PNG encoder noise | no |
-| `npm run verify:sunburst` | arc geometry, including the full-turn case that cannot be drawn as an arc | no |
-| `npm run verify:asar` | `.asar` archives are sized correctly — **must run under Electron**, since plain Node has no asar shim and the bug cannot occur | no |
-| `npm run verify:i18n` | both languages render, no raw keys, nothing stranded in the previous language | yes |
-| `npm run verify:analyze` | the analyze view paints its own chart and lists from a real scan | yes |
-| `npm run install:verify` | installs the built package and confirms the running process is the installed copy | no |
+```bash
+npm run verify:all      # everything below, in order
+```
 
-The two that need the app running expect it started with a debugging port: `npx electron . --remote-debugging-port=9333` for `verify:i18n`, `9555` for `verify:analyze`.
+| Command | Checks |
+|---|---|
+| `npm run verify` | packaged build matches the installed copy, ignoring PNG encoder noise |
+| `npm run verify:sunburst` | arc geometry, including the full-turn case that cannot be drawn as an arc |
+| `npm run verify:asar` | `.asar` archives are sized correctly — **must run under Electron**, since plain Node has no asar shim and the bug cannot occur |
+| `npm run verify:i18n` | both languages render, no raw keys, nothing stranded in the previous language |
+| `npm run verify:analyze` | the analyze view paints its own chart and lists from a real scan |
+| `npm run install:verify` | installs the built package and confirms the running process is the installed copy |
+
+The CDP-based checks (`verify:i18n`, `verify:analyze`, and both `shoot` scripts) start and stop their own app instance through `scripts/with-app.cjs`. It spawns Electron detached and polls until CDP answers, rather than launching it in the foreground and sleeping — a GUI process started in the foreground never returns, so that pattern leaves the shell hanging until something else kills it.
 
 ---
 

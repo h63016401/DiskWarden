@@ -13,6 +13,7 @@
     trail: [],         // ancestors of focus, for the breadcrumb
     largest: [],
     dupes: [],
+    lastStats: null,   // kept so a language switch can redraw the summary line
     picked: new Set(), // file paths ticked for the recycle bin
     running: false,
     tab: 'folders',
@@ -276,6 +277,7 @@
     A.tree = res.root;
     A.largest = res.largest || [];
     A.dupes = [];
+    A.lastStats = res.stats;
     $('anDupStat').textContent = t('an.dupCandidates', { n: res.dupCandidates || 0 });
     $('anGrid').hidden = false;
     $('anTotal').textContent = bytes(res.stats.bytes);
@@ -430,7 +432,26 @@
     });
   }
 
+  /** Repaint everything that was rendered from cached data. Needed after a
+   *  language switch: the chart, lists and header all hold finished strings,
+   *  and none of them are covered by app.js's renderAll(). */
+  function repaint() {
+    if (!A.tree) return;
+    paintChart();
+    paintFolders();
+    paintFiles();
+    paintDupes();
+    syncPicked();
+    if (A.lastStats) {
+      $('anSub').textContent = t('an.summary', {
+        files: A.lastStats.files.toLocaleString(),
+        dirs: A.lastStats.dirs.toLocaleString(),
+        s: (A.lastStats.ms / 1000).toFixed(1),
+      });
+    }
+  }
+
   // runScan is exposed so tests can drive a real scan without the native
   // folder dialog, which nothing can click in an automated run.
-  window.DWAnalyze = { wire, paintTrend, runScan };
+  window.DWAnalyze = { wire, paintTrend, runScan, repaint };
 })();
