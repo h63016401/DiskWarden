@@ -18,7 +18,8 @@
     "install:verify": "node scripts/install-and-verify.cjs",
     "verify:analyze": "node scripts/verify-analyze.mjs",
     "verify:sunburst": "node scripts/verify-sunburst.cjs",
-    "shoot:analyze": "node scripts/shoot-analyze.mjs"
+    "shoot:analyze": "node scripts/shoot-analyze.mjs",
+    "verify:asar": "electron scripts/verify-asar-size.cjs"
   },
   "devDependencies": {
     "electron": "^43.4.1",

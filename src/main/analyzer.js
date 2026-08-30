@@ -64,6 +64,15 @@ async function analyze(root, opts = {}) {
   const cancel = opts.cancel || new Cancel();
   const onProgress = opts.onProgress;
 
+  // Electron patches fs so a .asar archive behaves like a directory — and in
+  // that mode stat() reports its size as ZERO. Measured: app.asar came back as
+  // 0 bytes with the shim and 167,458 without it. Every Electron app on the
+  // user's disk (VS Code, Slack, Discord…) ships one, so leaving the shim on
+  // silently under-reports all of them. noAsar turns archives back into the
+  // ordinary files they are on disk, which is what a size report wants.
+  const hadNoAsar = process.noAsar;
+  process.noAsar = true;
+
   const started = Date.now();
   let files = 0;
   let dirs = 0;
@@ -155,7 +164,13 @@ async function analyze(root, opts = {}) {
     }
   }
 
-  await walk(root, rootNode, 0);
+  try {
+    await walk(root, rootNode, 0);
+  } finally {
+    // Restore, or the rest of the app loses its ability to read from inside
+    // its own archive.
+    process.noAsar = hadNoAsar;
+  }
 
   // Sort every level once, at the end, largest first.
   const sortTree = (n) => {
@@ -185,6 +200,11 @@ async function findDuplicates(sizeGroups, opts = {}) {
   const onProgress = opts.onProgress;
   const maxGroups = opts.maxGroups ?? 400;
 
+  // Same reason as in analyze(): read archives as the files they are, not as
+  // the directories Electron pretends they are.
+  const hadNoAsar = process.noAsar;
+  process.noAsar = true;
+
   const hashPart = (file, bytesToRead) =>
     new Promise((resolve) => {
       const h = crypto.createHash('sha1');
@@ -212,47 +232,51 @@ async function findDuplicates(sizeGroups, opts = {}) {
   const groups = [];
   let done = 0;
 
-  for (const [size, paths] of candidates) {
-    if (cancel.cancelled) break;
-
-    // Stage 1: 64 KB head.
-    const byHead = new Map();
-    for (const p of paths) {
-      if (cancel.cancelled) break;
-      const h = await hashPart(p, Math.min(65536, size));
-      if (!h) continue;
-      const l = byHead.get(h);
-      if (l) l.push(p);
-      else byHead.set(h, [p]);
-    }
-
-    // Stage 2: full hash, only for files that survived stage 1.
-    for (const [, sameHead] of byHead) {
-      if (sameHead.length < 2) continue;
+  try {
+    for (const [size, paths] of candidates) {
       if (cancel.cancelled) break;
 
-      // A head match on a file that fits inside the head IS a full match.
-      if (size <= 65536) {
-        groups.push({ size, paths: sameHead, wasted: size * (sameHead.length - 1) });
-        continue;
-      }
-      const byFull = new Map();
-      for (const p of sameHead) {
-        const h = await hashFull(p);
+      // Stage 1: 64 KB head.
+      const byHead = new Map();
+      for (const p of paths) {
+        if (cancel.cancelled) break;
+        const h = await hashPart(p, Math.min(65536, size));
         if (!h) continue;
-        const l = byFull.get(h);
+        const l = byHead.get(h);
         if (l) l.push(p);
-        else byFull.set(h, [p]);
+        else byHead.set(h, [p]);
       }
-      for (const [, same] of byFull) {
-        if (same.length > 1) {
-          groups.push({ size, paths: same, wasted: size * (same.length - 1) });
+
+      // Stage 2: full hash, only for files that survived stage 1.
+      for (const [, sameHead] of byHead) {
+        if (sameHead.length < 2) continue;
+        if (cancel.cancelled) break;
+
+        // A head match on a file that fits inside the head IS a full match.
+        if (size <= 65536) {
+          groups.push({ size, paths: sameHead, wasted: size * (sameHead.length - 1) });
+          continue;
+        }
+        const byFull = new Map();
+        for (const p of sameHead) {
+          const h = await hashFull(p);
+          if (!h) continue;
+          const l = byFull.get(h);
+          if (l) l.push(p);
+          else byFull.set(h, [p]);
+        }
+        for (const [, same] of byFull) {
+          if (same.length > 1) {
+            groups.push({ size, paths: same, wasted: size * (same.length - 1) });
+          }
         }
       }
-    }
 
-    done += 1;
-    onProgress?.({ done, total: candidates.length });
+      done += 1;
+      onProgress?.({ done, total: candidates.length });
+    }
+  } finally {
+    process.noAsar = hadNoAsar;
   }
 
   groups.sort((a, b) => b.wasted - a.wasted);
