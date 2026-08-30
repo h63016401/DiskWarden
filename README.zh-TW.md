@@ -38,6 +38,19 @@ npm run dist        # 產出 dist/DiskWarden-Setup-1.0.0.exe
 npm start           # 不打包直接執行
 ```
 
+### 驗證腳本
+
+| 指令 | 檢查什麼 | 需要 app 執行中 |
+|---|---|---|
+| `npm run verify` | 打包結果與已安裝版一致（忽略 PNG 編碼雜訊） | 否 |
+| `npm run verify:sunburst` | 弧線幾何，含「整圈無法畫成弧線」的邊界情況 | 否 |
+| `npm run verify:asar` | `.asar` 封存大小正確 —— **必須用 Electron 跑**，純 Node 沒有 asar shim，bug 根本不會發生 | 否 |
+| `npm run verify:i18n` | 兩種語言都正常顯示、沒有 raw key、沒有殘留前一語言 | 是 |
+| `npm run verify:analyze` | 分析分頁能用真實掃描結果畫出圖表與清單 | 是 |
+| `npm run install:verify` | 安裝打包結果，確認執行中的是安裝版 | 否 |
+
+需要 app 執行中的兩個，要先用除錯埠啟動：`verify:i18n` 用 `npx electron . --remote-debugging-port=9333`，`verify:analyze` 用 `9555`。
+
 ---
 
 ## 安全模型

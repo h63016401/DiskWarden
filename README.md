@@ -38,6 +38,19 @@ npm run dist        # produces dist/DiskWarden-Setup-1.0.0.exe
 npm start           # run without packaging
 ```
 
+### Verification
+
+| Command | Checks | Needs the app running |
+|---|---|---|
+| `npm run verify` | packaged build matches the installed copy, ignoring PNG encoder noise | no |
+| `npm run verify:sunburst` | arc geometry, including the full-turn case that cannot be drawn as an arc | no |
+| `npm run verify:asar` | `.asar` archives are sized correctly — **must run under Electron**, since plain Node has no asar shim and the bug cannot occur | no |
+| `npm run verify:i18n` | both languages render, no raw keys, nothing stranded in the previous language | yes |
+| `npm run verify:analyze` | the analyze view paints its own chart and lists from a real scan | yes |
+| `npm run install:verify` | installs the built package and confirms the running process is the installed copy | no |
+
+The two that need the app running expect it started with a debugging port: `npx electron . --remote-debugging-port=9333` for `verify:i18n`, `9555` for `verify:analyze`.
+
 ---
 
 ## Safety model
