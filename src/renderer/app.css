@@ -282,6 +282,10 @@ body{
 .p-live{display:flex;align-items:center;gap:9px;margin-bottom:12px;
         font-size:12.5px;color:var(--ink)}
 .p-live-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Waiting on the user, not on the machine. Amber because it is a prompt to
+   act, and the UAC window can be hidden behind the app. */
+.p-live.p-live-act{color:var(--warn-text);font-weight:500}
+.p-live.p-live-act .spinner{border-top-color:var(--warn)}
 .p-live-time{font-size:11.5px;color:var(--dim2);flex:0 0 auto}
 .p-log{background:var(--well-deep);border:1px solid var(--line);border-radius:8px;padding:11px 12px;
        font-family:var(--mono);font-size:11.5px;line-height:1.65;color:var(--dim);

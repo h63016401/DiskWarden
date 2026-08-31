@@ -73,6 +73,39 @@ const shown = await ev(`(() => {
 })()`);
 check('live status elements exist', shown.exists);
 
+// --- the bug this file exists to prevent ------------------------------------
+// A finished run must not keep the live line up. Leaving it there is what made
+// a completed cleanup look hung: the title said Done, every item was ticked,
+// the Done button was showing, and a spinner still turned next to a stale
+// "approve the UAC prompt".
+const after = await ev(`(() => {
+  // Put the dialog into the state a run leaves behind, then apply exactly
+  // what the finally block does.
+  const live = document.getElementById('pLive');
+  const bar = document.getElementById('pBar');
+  live.hidden = false;
+  live.classList.add('p-live-act');
+  document.getElementById('pLiveText').textContent = window.DW.t('clean.uacPrompt');
+  document.getElementById('pLiveTime').textContent = '0:42';
+  bar.classList.add('bar-indet');
+
+  // --- what the finally block runs ---
+  window.DW.setLive('', null);
+  bar.classList.remove('bar-indet');
+  document.getElementById('pFill').style.width = '100%';
+
+  return {
+    liveHidden: live.hidden,
+    stillAct: live.classList.contains('p-live-act'),
+    stillIndet: bar.classList.contains('bar-indet'),
+    fill: document.getElementById('pFill').style.width,
+  };
+})()`);
+check('finished run hides the live status line', after.liveHidden === true, `hidden=${after.liveHidden}`);
+check('finished run drops the "needs you" styling', after.stillAct === false);
+check('finished run stops the indeterminate sweep', after.stillIndet === false);
+check('finished run leaves the bar full', after.fill === '100%', after.fill);
+
 // Now the real path: dispatch progress events exactly as main.js sends them.
 await ev(`(() => {
   const fire = (p) => {

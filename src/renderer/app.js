@@ -418,6 +418,13 @@ async function startClean() {
   } finally {
     state.busy = false;
     $('pClose').hidden = false;
+    // Clear the live line. It is the one element that says "still working",
+    // and leaving it up after the run finishes makes a completed job look
+    // hung -- the spinner keeps turning next to a stale "press Yes in the UAC
+    // window" while the title already reads Done.
+    setLive('', null);
+    $('pBar').classList.remove('bar-indet');
+    $('pFill').style.width = '100%';
     renderAll();
   }
 }
@@ -441,6 +448,8 @@ function setLive(text, elapsed) {
   if (!box) return;
   if (!text) {
     box.hidden = true;
+    // Drop the "needs you" styling too, or the next run opens amber.
+    box.classList.remove('p-live-act');
     return;
   }
   box.hidden = false;
@@ -485,6 +494,10 @@ window.dw.onProgress((p) => {
   if (p.key) {
     logLine(t(p.key, p.vars));
     setLive(t(p.key, p.vars), p.elapsed);
+    // The UAC prompt is the only message that needs the user to DO something,
+    // and it can open behind other windows. Mark it so it does not read as
+    // one more passive status line.
+    $('pLive')?.classList.toggle('p-live-act', p.key === 'clean.uacPrompt');
   } else if (p.phase === 'item' && p.id) {
     const item = (state.scan?.items || []).find((i) => i.id === p.id);
     logLine(t('progress.processing', { name: item ? itemName(item) : p.id }));
@@ -611,7 +624,10 @@ $('setSched').addEventListener('change', async (e) => {
 
   // The analyze view lives in its own file and borrows these rather than
   // keeping a second copy of the formatting and dialog logic.
-  window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog };
+  // setLive is exposed so the UI verifier can assert what a finished run
+  // leaves on screen, which is where the "looks hung after it finished" bug
+  // lived.
+  window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog, setLive };
 
   await loadSettings();
   $('btnRescan').textContent = t('btn.rescan');
