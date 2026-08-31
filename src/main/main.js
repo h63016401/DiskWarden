@@ -437,12 +437,14 @@ ipcMain.handle('compact', async (_e, ids) => {
   const startedAt = Date.now();
   let stepKey = 'compact.step.stopping-docker';
   let stepVars = {};
+  let lastPct = null;
   const heartbeat = setInterval(() => {
     send({
       phase: 'compact-tick',
       key: stepKey,
       vars: stepVars,
       elapsed: Math.round((Date.now() - startedAt) / 1000),
+      pct: lastPct,
     });
   }, 1000);
 
@@ -466,11 +468,24 @@ ipcMain.handle('compact', async (_e, ids) => {
         };
         stepKey = map[s.step] || 'compact.step.working';
         stepVars = { name: s.detail || '', i: s.i || 0, n: s.n || 0 };
+        // A real percentage only exists while Optimize-VHD is running and
+        // reporting one; -1 means "no measurement", never "0%".
+        const pct = typeof s.pct === 'number' && s.pct >= 0 ? s.pct : null;
+        if (pct !== null) stepVars.pct = pct;
+        lastPct = pct;
+        // A step that is not the compaction itself has no percentage; clear it
+        // so the bar does not freeze at the last VHDX's value.
+        if (s.step !== 'compacting') lastPct = null;
+        // Percentages arrive every ~700ms. Sending each one to the log would
+        // bury the actual events, so a measured percentage refreshes the live
+        // line in place and only the step CHANGE gets a log entry.
+        const isPct = pct !== null;
         send({
-          phase: 'log',
-          key: stepKey,
+          phase: isPct ? 'compact-tick' : 'log',
+          key: isPct ? 'compact.step.compactingPct' : stepKey,
           vars: stepVars,
           elapsed: Math.round((Date.now() - startedAt) / 1000),
+          pct,
         });
       },
     });

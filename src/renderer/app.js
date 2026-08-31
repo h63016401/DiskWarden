@@ -467,6 +467,16 @@ window.dw.onProgress((p) => {
   // into the log would bury the actual events under a wall of timestamps.
   if (p.phase === 'compact-tick') {
     setLive(p.key ? t(p.key, p.vars) : '', p.elapsed);
+    // Switch between a measured bar and a sweep depending on whether the
+    // engine is actually reporting a percentage right now.
+    const bar = $('pBar');
+    if (typeof p.pct === 'number' && p.pct >= 0) {
+      bar.classList.remove('bar-indet');
+      $('pFill').style.width = `${Math.min(100, p.pct)}%`;
+    } else if (!bar.classList.contains('bar-indet')) {
+      bar.classList.add('bar-indet');
+      $('pFill').style.width = '100%';
+    }
     return;
   }
 

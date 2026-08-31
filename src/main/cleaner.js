@@ -217,13 +217,13 @@ function buildCompactScript(vhdxPaths, { restartDocker = true, progressPath = nu
   // must never break the actual work, hence the try/catch on each call.
   const emit = progressPath
     ? `
-function Emit($step, $detail, $i, $n) {
+function Emit($step, $detail, $i, $n, $pct = -1) {
   try {
-    $o = [pscustomobject]@{ step=$step; detail=$detail; i=$i; n=$n; at=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+    $o = [pscustomobject]@{ step=$step; detail=$detail; i=$i; n=$n; pct=$pct; at=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
     Add-Content -LiteralPath '${progressPath.replace(/'/g, "''")}' -Value ($o | ConvertTo-Json -Compress) -Encoding UTF8 -EA SilentlyContinue
   } catch {}
 }`
-    : 'function Emit($step, $detail, $i, $n) {}';
+    : 'function Emit($step, $detail, $i, $n, $pct = -1) {}';
 
   return `
 $ErrorActionPreference = 'Continue'
@@ -263,8 +263,32 @@ foreach ($p in $paths) {
   Emit 'compacting' (Split-Path $p -Leaf) $idx $paths.Count
   $engine = 'none'; $err = $null
   if (Get-Command Optimize-VHD -EA SilentlyContinue) {
-    try { Optimize-VHD -Path $p -Mode Full -EA Stop; $engine = 'Optimize-VHD' }
-    catch { $err = $_.Exception.Message }
+    # Optimize-VHD reports real progress through PowerShell's progress stream,
+    # but a direct call throws it away. Run it as a job so the stream can be
+    # polled: this is a measured percentage from the engine doing the work,
+    # not a timer pretending to be one.
+    try {
+      $job = Start-Job -ScriptBlock { param($vhd) Optimize-VHD -Path $vhd -Mode Full -EA Stop } -ArgumentList $p
+      $last = -1
+      while ($job.State -eq 'Running') {
+        $pr = $job.ChildJobs[0].Progress
+        if ($pr -and $pr.Count -gt 0) {
+          $pct = $pr[$pr.Count - 1].PercentComplete
+          if ($pct -ne $null -and $pct -ge 0 -and $pct -ne $last) {
+            $last = $pct
+            Emit 'compacting' (Split-Path $p -Leaf) $idx $paths.Count $pct
+          }
+        }
+        Start-Sleep -Milliseconds 700
+      }
+      Receive-Job $job -ErrorAction Stop | Out-Null
+      Remove-Job $job -Force -EA SilentlyContinue
+      $engine = 'Optimize-VHD'
+    }
+    catch {
+      $err = $_.Exception.Message
+      if ($job) { Remove-Job $job -Force -EA SilentlyContinue }
+    }
   }
   if ($engine -eq 'none') {
     Emit 'compacting-diskpart' (Split-Path $p -Leaf) $idx $paths.Count
@@ -292,7 +316,10 @@ if (Test-Path $exe) { Start-Process $exe | Out-Null }
 ` : ''}
 
 Emit 'done' '' 0 0
-$out | ConvertTo-Json -Compress -AsArray
+# The -AsArray switch is PowerShell 7 only and throws on Windows PowerShell
+# 5.1, where the script would return that error text instead of JSON. This
+# form is valid on both, and @() keeps one result an array, not a bare object.
+ConvertTo-Json -InputObject @($out) -Compress
 `.trim();
 }
 
@@ -436,7 +463,7 @@ $out.Add([pscustomobject]@{ id='${id}'; freed=$sv; ok=$true; noteKey='clean.clea
     }
   }
 
-  parts.push('$out | ConvertTo-Json -Compress -AsArray');
+  parts.push('ConvertTo-Json -InputObject @($out) -Compress');
   return runElevated(parts.join("\n"));
 }
 

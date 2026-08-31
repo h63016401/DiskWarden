@@ -1,6 +1,6 @@
 {
   "name": "diskwarden",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Reclaim disk space from Docker/WSL virtual disks and Windows junk, with a tray monitor.",
   "author": "志豪 (國立中央大學)",
   "license": "MIT",
