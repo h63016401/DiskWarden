@@ -24,7 +24,12 @@ const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const INSTALLER = path.resolve('dist/DiskWarden-Setup-1.0.0.exe');
+// Read the version from package.json rather than hardcoding it: a hardcoded
+// installer name silently stops matching the moment the version is bumped,
+// and the failure looks like "installer not found" rather than "you forgot to
+// update this path".
+const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+const INSTALLER = path.resolve(`dist/DiskWarden-Setup-${PKG.version}.exe`);
 const INSTALL_DIR = path.join(process.env.LOCALAPPDATA, 'Programs', 'DiskWarden');
 const EXE = path.join(INSTALL_DIR, 'DiskWarden.exe');
 const SETTINGS = path.join(process.env.APPDATA, 'DiskWarden', 'settings.json');

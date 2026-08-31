@@ -253,6 +253,16 @@ function showWindow() {
 
 function applyAutoLaunch() {
   if (process.platform !== 'win32') return;
+  // In dev, process.execPath is node_modules/electron/dist/electron.exe. Registering
+  // that as a login item makes Windows boot a bare Electron with no app path, which
+  // shows the "To run a local app, execute the following..." default window. Never
+  // write a Run key from an unpackaged run; only clear a stale one.
+  if (!app.isPackaged) {
+    if (app.getLoginItemSettings().openAtLogin) {
+      app.setLoginItemSettings({ openAtLogin: false });
+    }
+    return;
+  }
   app.setLoginItemSettings({
     openAtLogin: Boolean(settings.autoLaunch),
     path: process.execPath,
