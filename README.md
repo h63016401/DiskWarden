@@ -24,7 +24,7 @@ Reclaim disk space from Docker Desktop / WSL2 virtual disks and Windows junk —
 
 ## Install
 
-Download `DiskWarden-Setup-1.1.0.exe` from [Releases](../../releases) and run it.
+Download `DiskWarden-Setup-1.2.0.exe` from [Releases](../../releases) and run it.
 
 The installer needs no admin rights — it installs per-user. Only specific actions (compacting a VHDX, clearing the Windows Update cache) prompt for elevation.
 
@@ -34,7 +34,7 @@ The installer needs no admin rights — it installs per-user. Only specific acti
 
 ```bash
 npm install
-npm run dist        # produces dist/DiskWarden-Setup-1.1.0.exe
+npm run dist        # produces dist/DiskWarden-Setup-1.2.0.exe
 npm start           # run without packaging
 ```
 
@@ -49,6 +49,8 @@ npm run verify:all      # everything below, in order
 | `npm run verify` | packaged build matches the installed copy, ignoring PNG encoder noise |
 | `npm run verify:sunburst` | arc geometry, including the full-turn case that cannot be drawn as an arc |
 | `npm run verify:asar` | `.asar` archives are sized correctly — **must run under Electron**, since plain Node has no asar shim and the bug cannot occur |
+| `npm run verify:theme` | measured contrast in both themes, and that no rule pins a literal colour |
+| `npm run verify:compact` | escaping in the generated PowerShell, and the elevated progress pipeline |
 | `npm run verify:i18n` | both languages render, no raw keys, nothing stranded in the previous language |
 | `npm run verify:analyze` | the analyze view paints its own chart and lists from a real scan |
 | `npm run install:verify` | installs the built package and confirms the running process is the installed copy |

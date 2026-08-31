@@ -201,18 +201,43 @@ async function runBatch(items, onProgress) {
  * Compact VHDX files. This is the elevated half of the job: it stops Docker,
  * shuts WSL down, compacts, then restarts Docker. Runs as one elevated
  * PowerShell process so the user sees a single UAC prompt.
+ *
+ * The elevated process is a black box to us — we cannot read its stdout,
+ * because it is a separate privileged process writing to its own console. So
+ * it appends progress lines to a file that the unprivileged side tails. That
+ * matters more here than anywhere else in the app: compacting a single large
+ * VHDX measured at 255 seconds, and with the stop/shutdown/restart around it
+ * the whole operation can sit for five minutes. Without a running commentary
+ * it is indistinguishable from a hang.
  */
-function buildCompactScript(vhdxPaths, { restartDocker = true } = {}) {
+function buildCompactScript(vhdxPaths, { restartDocker = true, progressPath = null } = {}) {
   const list = vhdxPaths.map((p) => `'${p.replace(/'/g, "''")}'`).join(',');
+
+  // Every emitted line is one JSON object, appended. Failure to write progress
+  // must never break the actual work, hence the try/catch on each call.
+  const emit = progressPath
+    ? `
+function Emit($step, $detail, $i, $n) {
+  try {
+    $o = [pscustomobject]@{ step=$step; detail=$detail; i=$i; n=$n; at=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+    Add-Content -LiteralPath '${progressPath.replace(/'/g, "''")}' -Value ($o | ConvertTo-Json -Compress) -Encoding UTF8 -EA SilentlyContinue
+  } catch {}
+}`
+    : 'function Emit($step, $detail, $i, $n) {}';
+
   return `
 $ErrorActionPreference = 'Continue'
+${emit}
 $out = [System.Collections.Generic.List[object]]::new()
 $paths = @(${list})
 
+Emit 'stopping-docker' '' 0 0
 foreach ($n in 'Docker Desktop','com.docker.backend','com.docker.build','dockerd','vpnkit','vpnkit-bridge') {
   Get-Process -Name $n -EA SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force -EA SilentlyContinue }
 }
 Start-Sleep -Seconds 3
+
+Emit 'stopping-wsl' '' 0 0
 wsl.exe --shutdown | Out-Null
 
 # Confirm the VM really stopped: a live VM holds the VHDX open and makes
@@ -225,18 +250,24 @@ while ($sw.Elapsed.TotalSeconds -lt 60) {
   $running = @(wsl.exe --list --running --quiet 2>$null | ForEach-Object { ($_ -replace "\`0",'').Trim() } | Where-Object { $_ })
   try { [Console]::OutputEncoding = $prev } catch {}
   if ($running.Count -eq 0) { break }
+  Emit 'waiting-wsl' ($running -join ', ') ([int]$sw.Elapsed.TotalSeconds) 60
 }
+Emit 'wsl-stopped' '' 0 0
 Start-Sleep -Seconds 3
 
+$idx = 0
 foreach ($p in $paths) {
+  $idx++
   if (-not (Test-Path -LiteralPath $p)) { continue }
   $before = (Get-Item -LiteralPath $p).Length
+  Emit 'compacting' (Split-Path $p -Leaf) $idx $paths.Count
   $engine = 'none'; $err = $null
   if (Get-Command Optimize-VHD -EA SilentlyContinue) {
     try { Optimize-VHD -Path $p -Mode Full -EA Stop; $engine = 'Optimize-VHD' }
     catch { $err = $_.Exception.Message }
   }
   if ($engine -eq 'none') {
+    Emit 'compacting-diskpart' (Split-Path $p -Leaf) $idx $paths.Count
     $tmp = Join-Path $env:TEMP ('dw_' + [guid]::NewGuid().ToString('N') + '.txt')
     $script = "select vdisk file=\`"$p\`"\`r\`nattach vdisk readonly\`r\`ncompact vdisk\`r\`ndetach vdisk\`r\`nexit"
     [System.IO.File]::WriteAllText($tmp, $script, [System.Text.Encoding]::ASCII)
@@ -247,10 +278,12 @@ foreach ($p in $paths) {
   $after = (Get-Item -LiteralPath $p).Length
   # Compare explicitly: [Math]::Max(0,$x) infers Int32 and overflows past 2 GB.
   $saved = if (($before - $after) -gt 0) { [long]($before - $after) } else { [long]0 }
+  Emit 'compacted' (Split-Path $p -Leaf) $idx $paths.Count
   $out.Add([pscustomobject]@{ path=$p; before=[long]$before; after=[long]$after; saved=$saved; engine=$engine; error=$err })
 }
 
 ${restartDocker ? `
+Emit 'restarting-docker' '' 0 0
 $exe = $null
 try { $ip = Get-ItemPropertyValue 'HKLM:\\SOFTWARE\\Docker Inc.\\Docker\\1.0' 'InstallPath' -EA SilentlyContinue
       if ($ip) { $exe = Join-Path $ip 'Docker Desktop.exe' } } catch {}
@@ -258,12 +291,15 @@ if (-not $exe -or -not (Test-Path $exe)) { $exe = Join-Path $env:ProgramFiles 'D
 if (Test-Path $exe) { Start-Process $exe | Out-Null }
 ` : ''}
 
+Emit 'done' '' 0 0
 $out | ConvertTo-Json -Compress -AsArray
 `.trim();
 }
 
-/** Run an elevated PowerShell script and read back its JSON result. */
-async function runElevated(script, { timeout = 3600000 } = {}) {
+/** Run an elevated PowerShell script and read back its JSON result.
+ *  When `progressPath` is given, the file is tailed while the elevated process
+ *  runs and each appended line is handed to `onStep`. */
+async function runElevated(script, { timeout = 3600000, progressPath = null, onStep = null } = {}) {
   const tmpDir = process.env.TEMP || process.env.TMP || '.';
   const stamp = Date.now().toString(36);
   const scriptPath = path.join(tmpDir, `diskwarden_${stamp}.ps1`);
@@ -272,25 +308,63 @@ async function runElevated(script, { timeout = 3600000 } = {}) {
   // Write with a BOM so PowerShell reads any non-ASCII correctly.
   await fsp.writeFile(scriptPath, '\uFEFF' + `${script}\n`, 'utf8');
 
+  // Poll the progress file rather than watching it: fs.watch on Windows misses
+  // appends from another process often enough to be useless here, and a 400 ms
+  // poll costs nothing next to an operation measured in minutes.
+  //
+  // Deliberately NOT pre-creating the file: writing an empty file here races
+  // the elevated process's first Add-Content and can truncate it away. A
+  // missing file simply means "nothing yet".
+  let tail = null;
+  if (progressPath && onStep) {
+    let seen = 0;
+    tail = setInterval(() => {
+      let text = '';
+      try {
+        text = fs.readFileSync(progressPath, 'utf8');
+      } catch {
+        return; // not created yet
+      }
+      // PowerShell's -Encoding UTF8 writes a BOM at the start of the file, so
+      // the FIRST line arrives as "\uFEFF{...}" and JSON.parse rejects it.
+      // That line is 'stopping-docker' — the one the user most needs to see.
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      for (const line of lines.slice(seen)) {
+        try {
+          onStep(JSON.parse(line));
+        } catch {
+          /* a partially flushed line; it will be complete on the next tick */
+        }
+      }
+      seen = lines.length;
+    }, 400);
+  }
+
   const launcher =
     `$ErrorActionPreference='Continue';` +
     `$r = & '${scriptPath.replace(/'/g, "''")}' *>&1 | Select-Object -Last 1;` +
     `Set-Content -LiteralPath '${outPath.replace(/'/g, "''")}' -Value $r -Encoding UTF8`;
 
-  const r = await run(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      `$p = Start-Process powershell -Verb RunAs -PassThru -Wait -WindowStyle Hidden ` +
-        `-ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','${launcher.replace(/'/g, "''")}'); ` +
-        `exit $p.ExitCode`,
-    ],
-    { timeout }
-  );
+  let r;
+  try {
+    r = await run(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `$p = Start-Process powershell -Verb RunAs -PassThru -Wait -WindowStyle Hidden ` +
+          `-ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','${launcher.replace(/'/g, "''")}'); ` +
+          `exit $p.ExitCode`,
+      ],
+      { timeout }
+    );
+  } finally {
+    if (tail) clearInterval(tail);
+  }
 
   let payload = null;
   try {
@@ -300,6 +374,7 @@ async function runElevated(script, { timeout = 3600000 } = {}) {
   }
   await fsp.rm(scriptPath, { force: true }).catch(() => {});
   await fsp.rm(outPath, { force: true }).catch(() => {});
+  if (progressPath) await fsp.rm(progressPath, { force: true }).catch(() => {});
 
   if (!payload) {
     return { ok: false, cancelled: r.code !== 0, results: [], errorKey: 'clean.uacCancelled' };
@@ -307,8 +382,11 @@ async function runElevated(script, { timeout = 3600000 } = {}) {
   return { ok: true, results: Array.isArray(payload) ? payload : [payload] };
 }
 
-async function compactVhdx(paths, opts) {
-  return runElevated(buildCompactScript(paths, opts));
+async function compactVhdx(paths, opts = {}) {
+  const tmpDir = process.env.TEMP || process.env.TMP || '.';
+  const progressPath = path.join(tmpDir, `diskwarden_progress_${Date.now().toString(36)}.jsonl`);
+  const script = buildCompactScript(paths, { ...opts, progressPath });
+  return runElevated(script, { progressPath, onStep: opts.onStep || null });
 }
 
 /** Elevated Windows actions that the unprivileged process cannot do. */

@@ -85,7 +85,7 @@
 
 .spinner{
   width:14px;height:14px;flex:0 0 auto;border-radius:50%;
-  border:2px solid rgba(255,255,255,.16);border-top-color:var(--accent);
+  border:2px solid var(--spinner-track);border-top-color:var(--accent);
   animation:spin .7s linear infinite;
 }
 

@@ -386,8 +386,13 @@ async function startClean() {
     if (vhdx.length) {
       logLine('');
       logLine(t('log.compactStart'));
-      setProgress(0.5);
+      // Compaction gives no percentage — Optimize-VHD reports nothing until it
+      // finishes — so show a sweeping bar rather than a number we would have
+      // to invent.
+      $('pFill').style.width = '100%';
+      $('pBar').classList.add('bar-indet');
       const r = await window.dw.compact(vhdx.map((i) => i.id));
+      $('pBar').classList.remove('bar-indet');
       if (r.ok) {
         freed += r.freed;
         for (const x of r.results) {
@@ -423,8 +428,31 @@ function showProgress(title) {
   $('pTitle').textContent = title;
   $('pLog').textContent = '';
   $('pClose').hidden = true;
-  setProgress(0);
   $('overlay').hidden = false;
+  setProgress(0);
+  setLive('', null);
+}
+
+/** The one line that answers "is it still working?". Updated in place, with a
+ *  clock, because during compaction a single step can own the screen for four
+ *  minutes and a static message is indistinguishable from a freeze. */
+function setLive(text, elapsed) {
+  const box = $('pLive');
+  if (!box) return;
+  if (!text) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  $('pLiveText').textContent = text;
+  const clock = $('pLiveTime');
+  if (elapsed == null) {
+    clock.textContent = '';
+  } else {
+    const m = Math.floor(elapsed / 60);
+    const s = elapsed % 60;
+    clock.textContent = m ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
+  }
 }
 function setProgress(f) { $('pFill').style.width = `${Math.round(f * 100)}%`; }
 function logLine(s) {
@@ -435,10 +463,18 @@ function logLine(s) {
 $('pClose').addEventListener('click', () => { $('overlay').hidden = true; });
 
 window.dw.onProgress((p) => {
+  // A tick refreshes the live status line in place; a log appends. Ticking
+  // into the log would bury the actual events under a wall of timestamps.
+  if (p.phase === 'compact-tick') {
+    setLive(p.key ? t(p.key, p.vars) : '', p.elapsed);
+    return;
+  }
+
   // Progress arrives as keys plus an item id so it reads in the current
   // language even if the user switches mid-run.
   if (p.key) {
     logLine(t(p.key, p.vars));
+    setLive(t(p.key, p.vars), p.elapsed);
   } else if (p.phase === 'item' && p.id) {
     const item = (state.scan?.items || []).find((i) => i.id === p.id);
     logLine(t('progress.processing', { name: item ? itemName(item) : p.id }));
@@ -472,6 +508,9 @@ async function loadSettings() {
       .join('');
   }
   if (sel) sel.value = s.language || 'system';
+  const th = $('setTheme');
+  if (th) th.value = s.theme || 'system';
+  applyTheme(s.resolvedTheme || 'dark');
 
   $('setAuto').checked = s.autoLaunch;
   $('setMin').checked = s.startMinimized;
@@ -497,6 +536,26 @@ const bindNum = (id, key) =>
     const v = Number(e.target.value);
     if (Number.isFinite(v)) window.dw.setSettings({ [key]: v });
   });
+
+/** Put the theme on the document root. Every colour in the app resolves from
+ *  the token block keyed off this attribute, so this one line repaints the
+ *  whole window — except canvas-drawn things, which are redrawn below. */
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+  // The sunburst bakes its stroke colour into each <path> at draw time, so a
+  // CSS variable change alone leaves the old gaps behind. Redraw it.
+  window.DWAnalyze?.repaint?.();
+  window.DWAnalyze?.paintTrend?.();
+}
+
+$('setTheme')?.addEventListener('change', async (e) => {
+  const s = await window.dw.setSettings({ theme: e.target.value });
+  state.settings = s;
+  applyTheme(s.resolvedTheme || 'dark');
+});
+
+// Only arrives while the setting is 'system'.
+window.dw.onThemeChanged?.((theme) => applyTheme(theme));
 
 $('setLang').addEventListener('change', async (e) => {
   const s = await window.dw.setSettings({ language: e.target.value });

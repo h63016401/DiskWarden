@@ -1,11 +1,107 @@
+/* ---------------------------------------------------------------------------
+   Theme tokens.
+   Two palettes, one contract. Every colour below is semantic — a rule says
+   what a thing IS (a sunken well, a hovered row), never which grey it happens
+   to be in one theme. Adding a third theme means filling in this list again
+   and touching nothing else.
+
+   The light palette is not the dark one inverted. Pure white under a large
+   window is glaring, so the canvas is a warm off-white and surfaces step
+   UP toward white as they come forward — the reverse of the dark theme,
+   where surfaces step up toward light grey. Indigo stays the accent in both,
+   darkened for light mode so it holds contrast on a pale background.
+--------------------------------------------------------------------------- */
 :root{
   --canvas:#0b0c0f; --s1:#111318; --s2:#161922; --s3:#1c2029;
   --line:#252935; --line2:#333949;
-  --ink:#eceefb; --dim:#8f95a8; --dim2:#666c7e;
+  --ink:#eceefb; --dim:#8f95a8; --dim2:#8b91a4;
   --accent:#5e6ad2; --accent-lo:#8b94f0; --accent-dk:#4650b8;
   --ok:#3fb950; --warn:#d29922; --danger:#f0883e; --red:#e5534b;
+
+  /* Semantic tokens — the ones that used to be hardcoded hex. */
+  --well:#0c0e13;              /* sunken track behind a progress bar */
+  --well-deep:#0a0b0e;         /* deepest recess: the log panel */
+  --scroll-thumb:#252935;
+  --on-accent:#fff;            /* text/marks that sit ON the accent fill */
+  --btn-hover:#6b76dd;
+  --btn-ghost-hover:#232734;
+  --btn-danger-hover:#ef6a62;
+  --card-hi-a:#1a1d2e;         /* the featured card's gradient */
+  --card-hi-b:#141724;
+  --card-hi-line:#2f3550;
+  --row-hover:#13161d;
+  --row-sel:#151a28;
+  --group-bg:#0e1015;
+  --chk-hover:#4a5165;
+  --scrim:rgba(5,6,8,.72);     /* behind a modal */
+  --panel-shadow:0 24px 60px rgba(0,0,0,.66);
+
+  /* Status tints. Kept as explicit pairs rather than colour-mix() so the
+     light theme can pick genuinely different values, not just a lighter
+     wash of the dark ones. */
+  --ok-bg:rgba(63,185,80,.13);   --ok-fg:#54c264;
+  --ok-bg-soft:rgba(63,185,80,.1); --ok-line:rgba(63,185,80,.3); --ok-text:#7ee08a;
+  --warn-bg:rgba(210,153,34,.13); --warn-fg:#d29922;
+  --warn-bg-soft:rgba(210,153,34,.1); --warn-line:rgba(210,153,34,.3); --warn-text:#e0b551;
+  --red-bg:rgba(229,83,75,.14);  --red-fg:#ef6a62;
+  --red-bg-soft:rgba(229,83,75,.1); --red-line:rgba(229,83,75,.32); --red-text:#f0a49e;
+  --red-bg-warnbox:rgba(229,83,75,.09); --red-line-warnbox:rgba(229,83,75,.28);
+  --accent-bg:rgba(94,106,210,.14);
+  --down-fg:#f0883e;
+  --spinner-track:rgba(255,255,255,.16);
+
   --font:'Segoe UI Variable Display','Segoe UI','Microsoft JhengHei UI',Inter,system-ui,sans-serif;
   --mono:'Cascadia Mono',Consolas,'Courier New',monospace;
+}
+
+[data-theme="light"]{
+  /* Surfaces come FORWARD toward white; the canvas is the recessed plane. */
+  --canvas:#f4f5f9; --s1:#ffffff; --s2:#f7f8fc; --s3:#eef0f7;
+  --line:#e2e5ee; --line2:#d0d5e2;
+  --ink:#171a24; --dim:#5c6376; --dim2:#646b7e;
+  /* Darkened so it still reads as the same indigo against a pale field. */
+  --accent:#4c56c0; --accent-lo:#4650b8; --accent-dk:#3a43a0;
+  --ok:#1a7f37; --warn:#9a6700; --danger:#bc4c00; --red:#cf222e;
+
+  --well:#e7e9f1;
+  --well-deep:#f7f8fc;
+  --scroll-thumb:#ccd2e0;
+  --on-accent:#fff;
+  --btn-hover:#5a63cc;
+  --btn-ghost-hover:#e4e7f0;
+  --btn-danger-hover:#b91c28;
+  --card-hi-a:#eef0fd;
+  --card-hi-b:#f7f8ff;
+  --card-hi-line:#ccd2f2;
+  --row-hover:#f2f4fa;
+  --row-sel:#e9ecfa;
+  --group-bg:#eef0f6;
+  --chk-hover:#a8b0c4;
+  --scrim:rgba(28,32,45,.34);
+  --panel-shadow:0 20px 48px rgba(28,34,58,.18);
+
+  --ok-bg:rgba(26,127,55,.11);   --ok-fg:#1a7f37;
+  --ok-bg-soft:rgba(26,127,55,.08); --ok-line:rgba(26,127,55,.26); --ok-text:#136229;
+  --warn-bg:rgba(154,103,0,.12); --warn-fg:#8a5c00;
+  --warn-bg-soft:rgba(154,103,0,.08); --warn-line:rgba(154,103,0,.26); --warn-text:#7a5200;
+  --red-bg:rgba(207,34,46,.1);   --red-fg:#b91c28;
+  --red-bg-soft:rgba(207,34,46,.07); --red-line:rgba(207,34,46,.24); --red-text:#a51824;
+  --red-bg-warnbox:rgba(207,34,46,.06); --red-line-warnbox:rgba(207,34,46,.2);
+  --accent-bg:rgba(76,86,192,.11);
+  --down-fg:#bc4c00;
+  --spinner-track:rgba(23,26,36,.14);
+}
+
+/* A theme change repaints the entire window at once. Without a transition it
+   is a hard jump; with one that is too long it feels sluggish on a surface
+   this large. 180ms on colour only — layout never animates. */
+body, .side, .main, .card, .listwrap, .row, .setgrid, .panel, .drive,
+.btn, .tag, .banner, .p-log, .selbar, .group-h, .list-head{
+  transition:background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+@media (prefers-reduced-motion: reduce){
+  body, .side, .main, .card, .listwrap, .row, .setgrid, .panel, .drive,
+  .btn, .tag, .banner, .p-log, .selbar, .group-h, .list-head{transition:none}
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
@@ -41,7 +137,7 @@ body{
 .drive{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
 .drive-top{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px}
 .drive-top span:first-child{color:var(--dim)}
-.drive-bar{height:5px;background:#0c0e13;border-radius:99px;overflow:hidden;margin-bottom:7px}
+.drive-bar{height:5px;background:var(--well);border-radius:99px;overflow:hidden;margin-bottom:7px}
 .drive-bar i{display:block;height:100%;background:var(--accent);border-radius:99px;
              transition:width .5s cubic-bezier(.4,0,.2,1),background .3s}
 .drive-bar i.warn{background:var(--warn)}
@@ -51,7 +147,7 @@ body{
 /* ---------------- main ---------------- */
 .main{overflow-y:auto;padding:22px 26px 26px}
 .main::-webkit-scrollbar{width:10px}
-.main::-webkit-scrollbar-thumb{background:#252935;border-radius:99px;border:3px solid var(--canvas)}
+.main::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:99px;border:3px solid var(--canvas)}
 .view{display:none}
 .view.on{display:block}
 
@@ -62,27 +158,34 @@ body{
 .head-acts{display:flex;gap:8px;flex:0 0 auto}
 
 .btn{
-  background:var(--accent);color:#fff;border:0;border-radius:8px;
+  background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;
   font:inherit;font-size:13px;font-weight:500;padding:9px 17px;cursor:pointer;
   transition:background .12s ease,opacity .12s ease;
 }
-.btn:hover:not(:disabled){background:#6b76dd}
+.btn:hover:not(:disabled){background:var(--btn-hover)}
 .btn:active:not(:disabled){background:var(--accent-dk)}
+/* On dark, dimming to 40% still leaves a readable button. On light the same
+   opacity turns the accent into a pale lilac wash that reads as decoration
+   rather than a disabled control, so light mode gets a real disabled fill. */
 .btn:disabled{opacity:.4;cursor:default}
+[data-theme="light"] .btn:disabled{
+  opacity:1;background:var(--s3);color:var(--dim2);border:1px solid var(--line);
+}
+[data-theme="light"] .btn.ghost:disabled{background:var(--s2)}
 .btn.ghost{background:var(--s3);color:var(--ink);border:1px solid var(--line2)}
-.btn.ghost:hover:not(:disabled){background:#232734}
+.btn.ghost:hover:not(:disabled){background:var(--btn-ghost-hover)}
 .btn.danger{background:var(--red)}
-.btn.danger:hover:not(:disabled){background:#ef6a62}
+.btn.danger:hover:not(:disabled){background:var(--btn-danger-hover)}
 .btn.small{padding:6px 12px;font-size:12px}
 
 /* ---------------- cards ---------------- */
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:11px;margin-bottom:18px}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:11px;padding:13px 14px}
-.card.hi{background:linear-gradient(160deg,#1a1d2e,#141724);border-color:#2f3550}
+.card.hi{background:linear-gradient(160deg,var(--card-hi-a),var(--card-hi-b));border-color:var(--card-hi-line)}
 .c-l{font-size:11px;color:var(--dim);margin-bottom:6px}
 .c-v{font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.1}
 .c-s{font-size:11px;color:var(--dim2);margin-top:5px}
-.c-s .down{color:#f0883e}
+.c-s .down{color:var(--down-fg)}
 .c-s .up{color:var(--ok)}
 
 /* ---------------- list ---------------- */
@@ -96,12 +199,12 @@ body{
 .row{border-bottom:1px solid var(--line);font-size:13px;cursor:pointer;
      transition:background .1s ease}
 .row:last-child{border-bottom:0}
-.row:hover{background:#13161d}
-.row.sel{background:#151a28}
+.row:hover{background:var(--row-hover)}
+.row.sel{background:var(--row-sel)}
 .r-name{font-size:13px;line-height:1.35}
 .r-det{font-size:11.5px;color:var(--dim2);margin-top:3px;line-height:1.45}
 .r-size{font-size:13px;font-weight:500}
-.group-h{padding:9px 14px;background:#0e1015;border-bottom:1px solid var(--line);
+.group-h{padding:9px 14px;background:var(--group-bg);border-bottom:1px solid var(--line);
          font-size:11px;color:var(--dim);letter-spacing:.04em}
 
 .chk-l{display:grid;place-items:center;cursor:pointer}
@@ -109,30 +212,30 @@ body{
   width:16px;height:16px;border:1.5px solid var(--line2);border-radius:4.5px;
   display:grid;place-items:center;transition:background .12s,border-color .12s;
 }
-.chk:hover{border-color:#4a5165}
+.chk:hover{border-color:var(--chk-hover)}
 .chk.on{background:var(--accent);border-color:var(--accent)}
-.chk.on::after{content:'';width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;
+.chk.on::after{content:'';width:4px;height:8px;border:solid var(--on-accent);border-width:0 2px 2px 0;
                transform:rotate(45deg) translate(-1px,-1px)}
 .chk.part{background:var(--accent);border-color:var(--accent)}
-.chk.part::after{content:'';width:8px;height:2px;background:#fff;border:0;transform:none}
+.chk.part::after{content:'';width:8px;height:2px;background:var(--on-accent);border:0;transform:none}
 
 .tag{font-size:10px;padding:2.5px 8px;border-radius:5px;background:var(--s3);
      color:var(--dim);display:inline-block}
-.tag.safe{background:rgba(63,185,80,.13);color:#54c264}
-.tag.review{background:rgba(210,153,34,.13);color:var(--warn)}
-.tag.danger{background:rgba(229,83,75,.14);color:#ef6a62}
-.pill-admin{font-size:9.5px;color:var(--accent-lo);background:rgba(94,106,210,.14);
+.tag.safe{background:var(--ok-bg);color:var(--ok-fg)}
+.tag.review{background:var(--warn-bg);color:var(--warn-fg)}
+.tag.danger{background:var(--red-bg);color:var(--red-fg)}
+.pill-admin{font-size:9.5px;color:var(--accent-lo);background:var(--accent-bg);
             padding:2px 6px;border-radius:4px;margin-left:7px;letter-spacing:.02em}
 
 .empty{padding:34px;text-align:center;color:var(--dim2);font-size:13px}
 .empty[hidden]{display:none}
 
 .banner[hidden]{display:none}
-.banner{background:rgba(229,83,75,.1);border:1px solid rgba(229,83,75,.32);
-        color:#f0a49e;border-radius:9px;padding:11px 14px;margin-bottom:14px;
+.banner{background:var(--red-bg-soft);border:1px solid var(--red-line);
+        color:var(--red-text);border-radius:9px;padding:11px 14px;margin-bottom:14px;
         font-size:12.5px;line-height:1.6}
-.banner.ok{background:rgba(63,185,80,.1);border-color:rgba(63,185,80,.3);color:#7ee08a}
-.banner.warn{background:rgba(210,153,34,.1);border-color:rgba(210,153,34,.3);color:#e0b551}
+.banner.ok{background:var(--ok-bg-soft);border-color:var(--ok-line);color:var(--ok-text)}
+.banner.warn{background:var(--warn-bg-soft);border-color:var(--warn-line);color:var(--warn-text)}
 
 .selbar[hidden]{display:none}
 .selbar{display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 14px;
@@ -151,7 +254,7 @@ body{
 .setrow input[type=checkbox]::after{content:'';position:absolute;top:2px;left:2px;width:15px;
   height:15px;border-radius:50%;background:var(--dim);transition:transform .16s,background .16s}
 .setrow input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
-.setrow input[type=checkbox]:checked::after{transform:translateX(17px);background:#fff}
+.setrow input[type=checkbox]:checked::after{transform:translateX(17px);background:var(--on-accent)}
 .num{width:82px;background:var(--s3);border:1px solid var(--line2);color:var(--ink);
      border-radius:7px;padding:7px 10px;font:inherit;font-size:13px;
      font-variant-numeric:tabular-nums;text-align:right}
@@ -164,15 +267,23 @@ body{
 /* ---------------- overlay ---------------- */
 /* [hidden] must win over display:grid, or both dialogs show up at boot. */
 .overlay[hidden]{display:none}
-.overlay{position:fixed;inset:0;background:rgba(5,6,8,.72);backdrop-filter:blur(3px);
+.overlay{position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(3px);
          display:grid;place-items:center;z-index:40}
 .panel{width:min(560px,88vw);background:var(--s1);border:1px solid var(--line2);
-       border-radius:13px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.66)}
+       border-radius:13px;padding:20px;box-shadow:var(--panel-shadow)}
 .p-title{font-size:15px;font-weight:600;margin-bottom:14px;letter-spacing:-.01em}
-.p-bar{height:6px;background:#0c0e13;border-radius:99px;overflow:hidden;margin-bottom:14px}
+.p-bar{height:6px;background:var(--well);border-radius:99px;overflow:hidden;margin-bottom:14px}
 .p-bar i{display:block;height:100%;background:var(--accent);border-radius:99px;
          transition:width .3s cubic-bezier(.4,0,.2,1)}
-.p-log{background:#0a0b0e;border:1px solid var(--line);border-radius:8px;padding:11px 12px;
+/* When a bar is indeterminate the inner fill would sit under the sweep as a
+   solid block, which reads as "100% done". Hide it and let the sweep speak. */
+.p-bar.bar-indet i{opacity:0}
+.p-live[hidden]{display:none}
+.p-live{display:flex;align-items:center;gap:9px;margin-bottom:12px;
+        font-size:12.5px;color:var(--ink)}
+.p-live-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p-live-time{font-size:11.5px;color:var(--dim2);flex:0 0 auto}
+.p-log{background:var(--well-deep);border:1px solid var(--line);border-radius:8px;padding:11px 12px;
        font-family:var(--mono);font-size:11.5px;line-height:1.65;color:var(--dim);
        max-height:230px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;
        user-select:text}
@@ -181,6 +292,6 @@ body{
 .c-body b{color:var(--ink);font-weight:600}
 .c-body ul{margin:10px 0 0 18px}
 .c-body li{margin-bottom:5px}
-.c-warn{background:rgba(229,83,75,.09);border:1px solid rgba(229,83,75,.28);
-        border-radius:8px;padding:11px 13px;margin-top:13px;color:#f0a49e;font-size:12.5px;
+.c-warn{background:var(--red-bg-warnbox);border:1px solid var(--red-line-warnbox);
+        border-radius:8px;padding:11px 13px;margin-top:13px;color:var(--red-text);font-size:12.5px;
         line-height:1.65}

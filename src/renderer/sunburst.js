@@ -14,11 +14,42 @@
 const TAU = Math.PI * 2;
 
 /** Ring colours: one accent hue, walked around the wheel just enough to
- *  separate neighbours without turning into a rainbow. */
+ *  separate neighbours without turning into a rainbow.
+ *
+ *  Lightness runs in opposite directions per theme. On dark the rings start
+ *  mid and climb toward light as they go outward; on light they start deeper
+ *  and stay below the background, or the outer rings wash out into the page. */
 const HUES = [232, 259, 205, 286, 178, 246, 312, 195];
+
+function isLight() {
+  // Guarded all the way down: verify-sunburst.cjs runs this under plain Node
+  // with a stub document that has no documentElement, so checking only for
+  // `document` is not enough.
+  return typeof document !== 'undefined'
+    && !!document.documentElement
+    && document.documentElement.getAttribute('data-theme') === 'light';
+}
+
+/** The page colour behind the chart, read live so segment gaps always match
+ *  the actual background rather than a colour named at write time. */
+function canvasColor() {
+  if (typeof document === 'undefined' || !document.documentElement) return '#0b0c0f';
+  if (typeof getComputedStyle !== 'function') return '#0b0c0f';
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim();
+  return v || '#0b0c0f';
+}
 
 function segColor(depth, index, dim) {
   const h = HUES[index % HUES.length];
+  const light = isLight();
+  if (light) {
+    // Lower saturation than dark mode on purpose. Fully saturated magenta and
+    // teal on white read as a toy chart; against a dark field the same values
+    // look normal because everything around them is dim.
+    const s = dim ? 10 : Math.max(24, 42 - depth * 5);
+    const l = Math.max(40, 60 - depth * 6);
+    return `hsl(${h} ${s}% ${l}%)`;
+  }
   const s = dim ? 12 : Math.max(26, 52 - depth * 7);
   const l = Math.min(74, 46 + depth * 7);
   return `hsl(${h} ${s}% ${l}%)`;
@@ -111,7 +142,9 @@ function renderSunburst(node, opts = {}) {
         const p = document.createElementNS(NS, 'path');
         p.setAttribute('d', d);
         p.setAttribute('fill', segColor(depth, i, false));
-        p.setAttribute('stroke', '#0b0c0f');
+        // Read the real canvas colour instead of naming one: the gap between
+        // segments has to be the page behind them, whatever theme is on.
+        p.setAttribute('stroke', canvasColor());
         p.setAttribute('stroke-width', '1');
         p.classList.add('sun-seg', 'entering');
         p.style.setProperty('--i', String(Math.min(i, 40)));

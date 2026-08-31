@@ -41,6 +41,13 @@ contextBridge.exposeInMainWorld('dw', {
     ipcRenderer.on('progress', h);
     return () => ipcRenderer.removeListener('progress', h);
   },
+  // Fires only while the theme setting is 'system': the OS flipped and the
+  // window needs to follow.
+  onThemeChanged: (cb) => {
+    const h = (_e, t) => cb(t);
+    ipcRenderer.on('theme-changed', h);
+    return () => ipcRenderer.removeListener('theme-changed', h);
+  },
   onScanUpdate: (cb) => {
     const h = (_e, p) => cb(p);
     ipcRenderer.on('scan-update', h);

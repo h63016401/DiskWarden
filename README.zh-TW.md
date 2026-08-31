@@ -24,7 +24,7 @@
 
 ## 安裝
 
-從 [Releases](../../releases) 下載 `DiskWarden-Setup-1.1.0.exe` 執行即可。
+從 [Releases](../../releases) 下載 `DiskWarden-Setup-1.2.0.exe` 執行即可。
 
 安裝程式不需要系統管理員權限（安裝在使用者目錄）。只有特定動作（壓縮 VHDX、清 Windows Update 快取）才會跳 UAC。
 
@@ -34,7 +34,7 @@
 
 ```bash
 npm install
-npm run dist        # 產出 dist/DiskWarden-Setup-1.1.0.exe
+npm run dist        # 產出 dist/DiskWarden-Setup-1.2.0.exe
 npm start           # 不打包直接執行
 ```
 
@@ -49,6 +49,8 @@ npm run verify:all      # 依序跑完下面全部
 | `npm run verify` | 打包結果與已安裝版一致（忽略 PNG 編碼雜訊） |
 | `npm run verify:sunburst` | 弧線幾何，含「整圈無法畫成弧線」的邊界情況 |
 | `npm run verify:asar` | `.asar` 封存大小正確 —— **必須用 Electron 跑**，純 Node 沒有 asar shim，bug 根本不會發生 |
+| `npm run verify:theme` | 淺／深色主題的實際對比度與 token 紀律 |
+| `npm run verify:compact` | 壓縮腳本的跳脫字元與提權進度回報鏈路 |
 | `npm run verify:i18n` | 兩種語言都正常顯示、沒有 raw key、沒有殘留前一語言 |
 | `npm run verify:analyze` | 分析分頁能用真實掃描結果畫出圖表與清單 |
 | `npm run install:verify` | 安裝打包結果，確認執行中的是安裝版 |

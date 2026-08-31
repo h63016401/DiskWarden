@@ -178,6 +178,12 @@
       <div class="setgrid">
         <label class="setrow"><span><b data-i18n="set.lang"></b><i data-i18n="set.lang.sub"></i></span>
           <select id="setLang" class="sel"></select></label>
+        <label class="setrow"><span><b data-i18n="set.theme"></b><i data-i18n="set.theme.sub"></i></span>
+          <select id="setTheme" class="sel">
+            <option value="system" data-i18n="theme.system"></option>
+            <option value="dark" data-i18n="theme.dark"></option>
+            <option value="light" data-i18n="theme.light"></option>
+          </select></label>
         <label class="setrow"><span><b data-i18n="set.auto"></b><i data-i18n="set.auto.sub"></i></span>
           <input type="checkbox" id="setAuto"></label>
         <label class="setrow"><span><b data-i18n="set.min"></b><i data-i18n="set.min.sub"></i></span>
@@ -204,7 +210,13 @@
 <div class="overlay" id="overlay" hidden>
   <div class="panel">
     <div class="p-title" id="pTitle"></div>
-    <div class="p-bar"><i id="pFill" style="width:0%"></i></div>
+    <div class="p-bar" id="pBar"><i id="pFill" style="width:0%"></i></div>
+    <div class="p-live" id="pLive" hidden>
+      <span class="spinner"></span>
+      <span class="p-live-text" id="pLiveText"></span>
+      <span class="sp"></span>
+      <span class="p-live-time mono" id="pLiveTime"></span>
+    </div>
     <pre class="p-log" id="pLog"></pre>
     <div class="p-acts"><button class="btn" id="pClose" hidden data-i18n="btn.done"></button></div>
   </div>

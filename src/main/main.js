@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, shell, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, shell, dialog, nativeTheme } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -26,6 +26,8 @@ let sampleTimer = null;
 const DEFAULTS = {
   // 'system' follows the OS locale; an explicit code pins the language.
   language: 'system',
+  // Same contract for appearance: 'system' | 'dark' | 'light'.
+  theme: 'system',
   autoLaunch: true,
   startMinimized: true,
   sampleMinutes: 30,
@@ -38,6 +40,13 @@ const DEFAULTS = {
 function activeLang() {
   if (settings.language && settings.language !== 'system') return settings.language;
   return resolveSystemLocale(app.getLocale() || app.getSystemLocale?.() || 'en');
+}
+
+/** The theme actually in use right now — never the literal 'system', always
+ *  the concrete 'dark' or 'light' the window should paint. */
+function activeTheme() {
+  if (settings.theme === 'dark' || settings.theme === 'light') return settings.theme;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
 }
 
 /** Translate in the main process's current language. */
@@ -218,7 +227,9 @@ function createWindow() {
     minWidth: 940,
     minHeight: 620,
     show: false,
-    backgroundColor: '#0b0c0f',
+    // Matched to the active theme so the window does not flash the wrong
+    // colour between opening and the first paint.
+    backgroundColor: activeTheme() === 'light' ? '#f4f5f9' : '#0b0c0f',
     autoHideMenuBar: true,
     icon: path.join(ROOT, 'build', 'icon.ico'),
     webPreferences: {
@@ -419,11 +430,52 @@ ipcMain.handle('compact', async (_e, ids) => {
   const send = (p) => win?.webContents.send('progress', p);
   send({ phase: 'log', key: 'compact.stopping' });
 
+  // Compaction is the longest thing this app does — measured at 255s for one
+  // large VHDX, and five minutes end to end with the stop/restart around it.
+  // A heartbeat keeps a visible clock running even while a single step is
+  // working, so a slow step never looks like a frozen one.
+  const startedAt = Date.now();
+  let stepKey = 'compact.step.stopping-docker';
+  let stepVars = {};
+  const heartbeat = setInterval(() => {
+    send({
+      phase: 'compact-tick',
+      key: stepKey,
+      vars: stepVars,
+      elapsed: Math.round((Date.now() - startedAt) / 1000),
+    });
+  }, 1000);
+
   busy = true;
   let r;
   try {
-    r = await cleaner.compactVhdx(paths, { restartDocker: true });
+    r = await cleaner.compactVhdx(paths, {
+      restartDocker: true,
+      onStep: (s) => {
+        // The elevated script speaks in step ids; translation stays here.
+        const map = {
+          'stopping-docker': 'compact.step.stopping-docker',
+          'stopping-wsl': 'compact.step.stopping-wsl',
+          'waiting-wsl': 'compact.step.waiting-wsl',
+          'wsl-stopped': 'compact.step.wsl-stopped',
+          compacting: 'compact.step.compacting',
+          'compacting-diskpart': 'compact.step.compacting-diskpart',
+          compacted: 'compact.step.compacted',
+          'restarting-docker': 'compact.step.restarting-docker',
+          done: 'compact.step.done',
+        };
+        stepKey = map[s.step] || 'compact.step.working';
+        stepVars = { name: s.detail || '', i: s.i || 0, n: s.n || 0 };
+        send({
+          phase: 'log',
+          key: stepKey,
+          vars: stepVars,
+          elapsed: Math.round((Date.now() - startedAt) / 1000),
+        });
+      },
+    });
   } finally {
+    clearInterval(heartbeat);
     busy = false;
   }
   if (!r.ok) return { ok: false, errorKey: r.errorKey || 'clean.uacCancelled' };
@@ -431,8 +483,14 @@ ipcMain.handle('compact', async (_e, ids) => {
   const freed = r.results.reduce((a, b) => a + (Number(b.saved) || 0), 0);
   send({ phase: 'log', key: 'compact.done', vars: { size: bytes(freed) } });
 
-  // Give the engine and restart policies time before re-measuring.
-  await new Promise((res) => setTimeout(res, 25000));
+  // Give the engine and restart policies time before re-measuring. Count it
+  // down rather than sitting silent for 25 seconds at the very end.
+  const WAIT = 25;
+  send({ phase: 'log', key: 'compact.waitingDocker', vars: { s: WAIT } });
+  for (let left = WAIT; left > 0; left -= 1) {
+    await new Promise((res) => setTimeout(res, 1000));
+    send({ phase: 'compact-tick', key: 'compact.waitingDocker', vars: { s: left - 1 }, elapsed: null });
+  }
   const after = await doScan({ force: true });
   return { ok: true, freed, results: r.results, scan: after };
 });
@@ -441,6 +499,7 @@ ipcMain.handle('settings:get', () => ({
   ...settings,
   resolvedLang: activeLang(),
   languages: LANGUAGES,
+  resolvedTheme: activeTheme(),
 }));
 ipcMain.handle('settings:set', async (_e, patch) => {
   settings = { ...settings, ...patch };
@@ -450,7 +509,15 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   // The tray menu is built once with translated labels, so a language change
   // has to rebuild it — otherwise the window switches and the tray does not.
   refreshTray();
-  return { ...settings, resolvedLang: activeLang(), languages: LANGUAGES };
+  // Keep Electron's own chrome (native dialogs, scrollbars, form controls) on
+  // the same theme as our CSS, or a light window gets dark native widgets.
+  nativeTheme.themeSource = settings.theme === 'system' ? 'system' : settings.theme;
+  return {
+    ...settings,
+    resolvedLang: activeLang(),
+    languages: LANGUAGES,
+    resolvedTheme: activeTheme(),
+  };
 });
 ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
 // The renderer keeps its own copy so it can repaint on a language switch
@@ -639,7 +706,17 @@ if (process.argv.includes('--auto-clean')) {
   app.on('second-instance', () => showWindow());
 
   app.whenReady().then(async () => {
+    // Set this before the window exists so the very first paint is already on
+    // the right theme — otherwise a light-mode user gets a dark flash.
+    nativeTheme.themeSource = settings.theme === 'system' ? 'system' : settings.theme;
     createWindow();
+
+    // When following the OS, react to the user flipping Windows' own setting
+    // while the app is open.
+    nativeTheme.on('updated', () => {
+      if (settings.theme !== 'system') return;
+      win?.webContents.send('theme-changed', activeTheme());
+    });
 
     tray = new Tray(trayIcon(100));
     tray.setToolTip('DiskWarden');
