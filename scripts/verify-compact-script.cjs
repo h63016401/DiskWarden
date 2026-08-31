@@ -20,15 +20,13 @@ const s = buildCompactScript(
 );
 
 // --- escaping ---------------------------------------------------------------
-check(
-  'registry path has single backslashes',
-  s.includes("'HKLM:\\SOFTWARE\\Docker Inc.\\Docker\\1.0'"),
-  s.match(/HKLM:[^']*/)?.[0] || '(not found)'
-);
-check(
-  'Docker exe fallback path is single-escaped',
-  s.includes("'Docker\\Docker\\Docker Desktop.exe'")
-);
+// The Docker relaunch used to live in the elevated script (with registry and
+// exe paths whose backslash escaping broke twice). It moved to the app side:
+// a child left behind by the elevated script kept the -Wait wrapper alive
+// after 'done', hanging the dialog on a finished job. The script must NOT
+// launch Docker any more -- the app does it unprivileged and detached.
+check('elevated script does not relaunch Docker itself', !s.includes('Docker Desktop.exe'));
+check('restart step only emits, never spawns', !/restarting-docker[\s\S]{0,200}Start-Process/.test(s));
 check('no quadruple backslashes anywhere', !/\\{4}/.test(s));
 
 // diskpart needs literal quotes around the path; in PowerShell that is a

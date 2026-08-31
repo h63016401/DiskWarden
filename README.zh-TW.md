@@ -24,7 +24,7 @@
 
 ## 安裝
 
-從 [Releases](../../releases) 下載 `DiskWarden-Setup-1.2.3.exe` 執行即可。
+從 [Releases](../../releases) 下載 `DiskWarden-Setup-1.2.4.exe` 執行即可。
 
 安裝程式不需要系統管理員權限（安裝在使用者目錄）。只有特定動作（壓縮 VHDX、清 Windows Update 快取）才會跳 UAC。
 
@@ -34,7 +34,7 @@
 
 ```bash
 npm install
-npm run dist        # 產出 dist/DiskWarden-Setup-1.2.3.exe
+npm run dist        # 產出 dist/DiskWarden-Setup-1.2.4.exe
 npm start           # 不打包直接執行
 ```
 

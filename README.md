@@ -24,7 +24,7 @@ Reclaim disk space from Docker Desktop / WSL2 virtual disks and Windows junk —
 
 ## Install
 
-Download `DiskWarden-Setup-1.2.3.exe` from [Releases](../../releases) and run it.
+Download `DiskWarden-Setup-1.2.4.exe` from [Releases](../../releases) and run it.
 
 The installer needs no admin rights — it installs per-user. Only specific actions (compacting a VHDX, clearing the Windows Update cache) prompt for elevation.
 
@@ -34,7 +34,7 @@ The installer needs no admin rights — it installs per-user. Only specific acti
 
 ```bash
 npm install
-npm run dist        # produces dist/DiskWarden-Setup-1.2.3.exe
+npm run dist        # produces dist/DiskWarden-Setup-1.2.4.exe
 npm start           # run without packaging
 ```
 

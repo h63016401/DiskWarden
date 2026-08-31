@@ -335,11 +335,6 @@ foreach ($p in $paths) {
 
 ${restartDocker ? `
 Emit 'restarting-docker' '' 0 0
-$exe = $null
-try { $ip = Get-ItemPropertyValue 'HKLM:\\SOFTWARE\\Docker Inc.\\Docker\\1.0' 'InstallPath' -EA SilentlyContinue
-      if ($ip) { $exe = Join-Path $ip 'Docker Desktop.exe' } } catch {}
-if (-not $exe -or -not (Test-Path $exe)) { $exe = Join-Path $env:ProgramFiles 'Docker\\Docker\\Docker Desktop.exe' }
-if (Test-Path $exe) { Start-Process $exe | Out-Null }
 ` : ''}
 
 Emit 'done' '' 0 0
@@ -410,9 +405,14 @@ async function runElevated(script, { timeout = 3600000, progressPath = null, onS
         '-ExecutionPolicy',
         'Bypass',
         '-Command',
-        `$p = Start-Process powershell -Verb RunAs -PassThru -Wait -WindowStyle Hidden ` +
+        `$p = Start-Process powershell -Verb RunAs -PassThru -WindowStyle Hidden ` +
           `-ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','${launcher.replace(/'/g, "''")}'); ` +
-          `exit $p.ExitCode`,
+          // .WaitForExit() waits for THIS process only. -Wait on Windows
+          // PowerShell waits for the whole descendant tree -- and anything the
+          // elevated script leaves running (a relaunched Docker Desktop) kept
+          // this wrapper alive forever, which is exactly the hang the user saw
+          // after "compaction finished".
+          `$p.WaitForExit(); exit $p.ExitCode`,
       ],
       { timeout }
     );
@@ -440,7 +440,35 @@ async function compactVhdx(paths, opts = {}) {
   const tmpDir = process.env.TEMP || process.env.TMP || '.';
   const progressPath = path.join(tmpDir, `diskwarden_progress_${Date.now().toString(36)}.jsonl`);
   const script = buildCompactScript(paths, { ...opts, progressPath });
-  return runElevated(script, { progressPath, onStep: opts.onStep || null });
+  const r = await runElevated(script, { progressPath, onStep: opts.onStep || null });
+  // Docker Desktop is relaunched from HERE, unprivileged and detached, not
+  // from inside the elevated script: a child of that script kept the -Wait
+  // wrapper alive after 'done', so the dialog hung on a finished job. It also
+  // means Docker no longer runs elevated as a side effect.
+  if (opts.restartDocker) restartDockerDesktop();
+  return r;
+}
+
+/** Fire-and-forget launch of Docker Desktop from the unprivileged app. */
+function restartDockerDesktop() {
+  const { spawn } = require('node:child_process');
+  const candidates = [
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'Docker Desktop.exe'),
+  ];
+  try {
+    const out = require('node:child_process').execFileSync('reg', [
+      'query', 'HKLM\\SOFTWARE\\Docker Inc.\\Docker\\1.0', '/v', 'InstallPath',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const m = out.match(/InstallPath\s+REG_SZ\s+(.+)/);
+    if (m) candidates.unshift(path.join(m[1].trim(), 'Docker Desktop.exe'));
+  } catch { /* registry key absent; fall back to the default path */ }
+  for (const exe of candidates) {
+    if (!fs.existsSync(exe)) continue;
+    const child = spawn(exe, [], { detached: true, stdio: 'ignore' });
+    child.unref();
+    return true;
+  }
+  return false;
 }
 
 /** Elevated Windows actions that the unprivileged process cannot do. */
