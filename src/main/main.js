@@ -506,7 +506,20 @@ ipcMain.handle('compact', async (_e, ids) => {
     await new Promise((res) => setTimeout(res, 1000));
     send({ phase: 'compact-tick', key: 'compact.waitingDocker', vars: { s: left - 1 }, elapsed: null });
   }
-  const after = await doScan({ force: true });
+  // The rescan right after a Docker restart is the slowest scan there is:
+  // the engine is still loading containers and `docker system df` can block
+  // for a minute. Without a message here the dialog freezes on "waiting… 0s",
+  // which is exactly what a hang looks like.
+  send({ phase: 'log', key: 'compact.rescanning' });
+  const rescanTick = setInterval(() => {
+    send({ phase: 'compact-tick', key: 'compact.rescanning', vars: {}, elapsed: null });
+  }, 1000);
+  let after;
+  try {
+    after = await doScan({ force: true });
+  } finally {
+    clearInterval(rescanTick);
+  }
   return { ok: true, freed, results: r.results, scan: after };
 });
 

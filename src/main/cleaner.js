@@ -295,9 +295,36 @@ foreach ($p in $paths) {
     $tmp = Join-Path $env:TEMP ('dw_' + [guid]::NewGuid().ToString('N') + '.txt')
     $script = "select vdisk file=\`"$p\`"\`r\`nattach vdisk readonly\`r\`ncompact vdisk\`r\`ndetach vdisk\`r\`nexit"
     [System.IO.File]::WriteAllText($tmp, $script, [System.Text.Encoding]::ASCII)
-    try { diskpart.exe /s $tmp | Out-Null; $engine = 'DiskPart'; $err = $null }
+    # DiskPart prints its progress ('xx percent completed', localised) to
+    # stdout as it works. Redirect that to a file and poll it, so this path
+    # reports a percentage too instead of going quiet for minutes.
+    $dpOut = Join-Path $env:TEMP ('dw_dp_' + [guid]::NewGuid().ToString('N') + '.txt')
+    try {
+      $proc = Start-Process diskpart.exe -ArgumentList "/s \`"$tmp\`"" -RedirectStandardOutput $dpOut -WindowStyle Hidden -PassThru
+      $lastDp = -1
+      while (-not $proc.HasExited) {
+        $txt = ''
+        try { $txt = [System.IO.File]::ReadAllText($dpOut) } catch {}
+        # Take the LAST number in the output: the percent counter is the only
+        # thing DiskPart updates while compacting, whatever the UI language.
+        $m = [regex]::Matches($txt, '(\d{1,3})')
+        if ($m.Count -gt 0) {
+          $v = [int]$m[$m.Count - 1].Value
+          if ($v -ge 0 -and $v -le 100 -and $v -ne $lastDp) {
+            $lastDp = $v
+            Emit 'compacting' (Split-Path $p -Leaf) $idx $paths.Count $v
+          }
+        }
+        Start-Sleep -Milliseconds 700
+      }
+      if ($proc.ExitCode -eq 0) { $engine = 'DiskPart'; $err = $null }
+      else { $err = "diskpart exit $($proc.ExitCode)" }
+    }
     catch { $err = $_.Exception.Message }
-    finally { Remove-Item -LiteralPath $tmp -Force -EA SilentlyContinue }
+    finally {
+      Remove-Item -LiteralPath $tmp -Force -EA SilentlyContinue
+      Remove-Item -LiteralPath $dpOut -Force -EA SilentlyContinue
+    }
   }
   $after = (Get-Item -LiteralPath $p).Length
   # Compare explicitly: [Math]::Max(0,$x) infers Int32 and overflows past 2 GB.

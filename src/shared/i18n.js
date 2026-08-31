@@ -191,6 +191,7 @@ const en = {
   "compact.step.done": "Compaction finished",
   "compact.step.working": "Working…",
   "compact.waitingDocker": "Waiting for Docker and your containers to come back… {s}s",
+  "compact.rescanning": "Re-measuring disk usage… (the first scan after a Docker restart is slow)",
   'progress.processing': 'Processing: {name}',
 
   "nav.analyze": "Disk usage",
@@ -406,6 +407,7 @@ const zhTW = {
   "compact.step.done": "壓縮完成",
   "compact.step.working": "處理中…",
   "compact.waitingDocker": "等待 Docker 與容器回復…{s} 秒",
+  "compact.rescanning": "正在重新量測磁碟用量…（Docker 重啟後的首次掃描較慢）",
   'progress.processing': '處理中：{name}',
 
   "nav.analyze": "空間分析",
