@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { decide, metadata, releaseArgs, sha256, verifyAssets } from './release.mjs';
+
+const beta = metadata('2.0.0-beta.1');
+const stable = metadata('2.0.0');
+const responses = overrides => async (path, optional) => {
+  const routes = {
+    'commits/main': { sha: 'current' },
+    'releases/latest': { tag_name: 'v1.2.4' },
+    ...overrides,
+  };
+  if (path in routes) return routes[path];
+  if (optional) return null;
+  throw new Error(`Unexpected API route ${path}`);
+};
+
+test('stable and beta releases use distinct channels and the exact commit', async () => {
+  for (const meta of [stable, beta]) {
+    assert.equal(await decide(meta, 'current', responses()), null);
+    const args = releaseArgs(meta, 'example/repo', 'current', 'checksum');
+    assert.equal(args[args.indexOf('--target') + 1], 'current');
+    assert.equal(args.includes('--prerelease'), meta === beta);
+    assert.equal(args.includes('--latest=false'), meta === beta);
+    assert.equal(args.includes('--latest'), meta === stable);
+    assert.ok(args.includes(`release/DiskWarden-Setup-${meta.version}.exe`));
+    assert.ok(args.includes(`release/DiskWarden-Setup-${meta.version}.exe.sha256`));
+    assert.ok(args.includes('release/latest.yml'));
+    assert.ok(args.includes(`release/${meta.filename}.blockmap`));
+  }
+});
+
+test('repeated builds preserve published files, stale builds cannot publish', async () => {
+  const get = responses({ 'releases/tags/v2.0.0': { draft: false } });
+  assert.match(await decide(stable, 'current', get), /already published/);
+  assert.match(await decide(stable, 'old', get), /superseded/);
+});
+
+test('drafts and tags from other commits block publication', async () => {
+  const draft = responses({ 'releases/tags/v2.0.0': { draft: true } });
+  await assert.rejects(decide(stable, 'current', draft), /draft/);
+  const tagged = sha => responses({
+    'git/ref/tags/v2.0.0': { ref: 'refs/tags/v2.0.0' },
+    'commits/refs/tags/v2.0.0': { sha },
+  });
+  await assert.rejects(decide(stable, 'current', tagged('old')), /another commit/);
+  assert.equal(await decide(stable, 'current', tagged('current')), null);
+});
+
+test('reject malformed versions, downgrades and prereleases of a stable build', async () => {
+  for (const v of ['v2.0.1', '1.0', '1.0.0-01', '01.0.0', '../foo', '90000.0.1']) {
+    assert.throws(() => metadata(v));
+  }
+  for (const v of ['1.0.0', '1.2.4-beta.2']) {
+    await assert.rejects(decide(metadata(v), 'current', responses()), /newer/);
+  }
+  assert.equal(await decide(metadata('1.2.10'), 'current', responses()), null);
+});
+
+test('verify installer bytes, exact checksum name and checksum file digest', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dw-release-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, beta.filename);
+  const data = 'fixture';
+  const checksum = `${sha256(data)}  ${beta.filename}\n`;
+  writeFileSync(file, data);
+  writeFileSync(file + '.blockmap', 'map');
+  writeFileSync(join(dir, 'latest.yml'), 'metadata');
+  writeFileSync(file + '.sha256', checksum);
+  assert.equal(verifyAssets(beta, dir)[beta.filename + '.sha256'], sha256(checksum));
+  writeFileSync(file, 'changed');
+  assert.throws(() => verifyAssets(beta, dir), /mismatch/);
+  writeFileSync(file, data);
+  writeFileSync(file + '.sha256', checksum.replace(beta.filename, 'another.exe'));
+  assert.throws(() => verifyAssets(beta, dir), /mismatch/);
+});
