@@ -32,6 +32,8 @@ jobs:
           node-version: 22.x
           cache: npm
       - run: npm ci --no-fund --no-audit
+      - name: Fetch the Electron runtime pinned in the lockfile
+        run: node node_modules/electron/install.js
       - name: Test release policy
         run: node --test .github/scripts/release.test.mjs
       - run: npm run verify:compact
