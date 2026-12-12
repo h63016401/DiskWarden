@@ -20,6 +20,8 @@
 
 ## 發布前驗證
 
+圖示原稿為 `assets/icon.svg`，16 至 32 像素使用 `assets/icon-compact.svg`。執行 `npm run dist` 時會重新產生 ICO 和系統匣用圖。`npm run verify:dist` 會比對主程式和安裝檔內的圖示資源，缺少尺寸或包含舊圖示就會中止發布。
+
 在 Windows 上執行 `npm ci`、`npm run dist`、`npm run verify:all` 和 `npm run verify:dist`。最後一項會在隔離的設定檔載入打包後的 `app.asar`，測試中英文介面、AI 保護規則、圖表和更新提示。執行 `node --test .github/scripts/release.test.mjs` 檢查發布規則。
 
 若有調整介面，執行 `npm run shoot` 會用範例資料重新產生 `docs/img` 內的中英文及淺色截圖。請同步檢查兩份 README 的圖文。發布前確認版本號、檔名、變更摘要與升級方式一致。
@@ -29,7 +31,7 @@
 Release 附有 `DiskWarden-Setup-<版本>.exe`、同名的 `.exe.sha256`、`.exe.blockmap` 和自動更新用的 `latest.yml`。在下載資料夾用 PowerShell 執行以下指令，將範例檔名換成實際版本。
 
 ```powershell
-$file = 'DiskWarden-Setup-2.0.0.exe'
+$file = 'DiskWarden-Setup-2.1.0.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```

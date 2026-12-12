@@ -276,6 +276,7 @@ function selectView(v) {
   desktop.expand(v !== 'overview');
   if (target === $('view-overview')) renderAll();
   if (v === 'history') { loadCleanHistory(); desktop.paintTrend(); }
+  if (v === 'history' || v === 'overview') desktop.refreshGrowth();
   if (v === 'ai') aiView.render();
 }
 document.addEventListener('click', e => {
@@ -594,6 +595,7 @@ window.dw.onProgress((p) => {
 window.dw.onScanUpdate((res) => { if (!state.busy) applyScan(res); });
 window.dw.onNavigate((p) => {
   if (p.action === 'open') selectView('overview');
+  if (p.action === 'history') selectView('history');
   if (p.action === 'rescan') { selectView('overview'); $('btnRescan').click(); }
   if (p.action === 'ai') selectView('ai');
   if (p.action === 'quick-clean') {
@@ -634,6 +636,8 @@ async function loadSettings() {
   $('setInterval').value = s.sampleMinutes;
   $('setCache').value = s.notifyBuildCacheGB;
   $('setFree').value = s.notifyFreePercent;
+  $('setGrowth').value = s.notifyGrowthGB;
+  $('setWatchAI').checked = s.watchAI;
 
   try {
     const sched = await window.dw.getSchedule();
@@ -771,6 +775,7 @@ $('setLang').addEventListener('change', async (e) => {
   // The trend chart draws its own label from history and is not part of
   // renderAll(), so it would otherwise keep the previous language's text.
   window.DWAnalyze?.paintTrend();
+  desktop.refreshGrowth();
   window.DWAnalyze?.repaint();
   loadCleanHistory();
   window.dw.updateStatus().then((u) => { if (u) paintUpdate(u); }).catch(() => {});
@@ -783,6 +788,15 @@ bindToggle('setUpdates', 'checkUpdates');
 bindNum('setInterval', 'sampleMinutes');
 bindNum('setCache', 'notifyBuildCacheGB');
 bindNum('setFree', 'notifyFreePercent');
+bindToggle('setWatchAI', 'watchAI');
+$('setGrowth').onchange = async e => {
+  const field = e.target;
+  if (field.value && field.validity.valid) {
+    state.settings = await window.dw.setSettings({ notifyGrowthGB: field.valueAsNumber });
+    desktop.refreshGrowth();
+  }
+  field.value = state.settings.notifyGrowthGB;
+};
 
 // The weekly clean is a Windows scheduled task, not a setting we persist —
 // the OS is the source of truth, so read it back rather than assuming.

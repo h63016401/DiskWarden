@@ -90,6 +90,7 @@ try {
   await until("typeof aiView!=='undefined' && aiView.data()?.items.length && !!state.scan && !state.busy",120000);
   check('Isolated profile',await ev(`aiView.data().items.every(i=>i.path.startsWith(${JSON.stringify(fixture+path.sep)}))`));
   if(problems.length) throw Error('Refusing to run outside temporary fixture');
+  check('Brand and scan header use the same loaded app icon',await ev(`[document.querySelector('.brand img'),document.querySelector('.job-title img')].every(i=>i.src.endsWith('/assets/icon.svg') && i.complete && i.naturalWidth===512)`));
   const pages=await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
   const tray=pages.find(p=>p.url.endsWith('/tray.html'));
   check('Tray panel available',!!tray);
@@ -126,6 +127,29 @@ try {
       check('Completed trend is a continuous line',await ev(`getComputedStyle($('historyChart').querySelector('.spark')).strokeDasharray==='none'`));
     }
   }
+  await nav('history');
+  await until(`$('growthList').querySelector('[data-growth]')?.innerText.includes('Cursor')`);
+  check('Growth uses the observed tool and threshold',await ev(`$('growthList').innerText.includes('12.0 MB') && $('growthAlert').hidden`));
+  await click('#growthLimit');
+  check('Threshold shortcut opens the setting',await ev(`state.view==='settings' && document.activeElement.id==='setGrowth'`));
+  await ev(`$('setGrowth').value='0.5';$('setGrowth').dispatchEvent(new Event('change'))`);
+  await until(`$('growthLimit').textContent.includes('512 MB')`);
+  check('Growth setting is saved',await ev(`dw.getSettings().then(s=>s.notifyGrowthGB===0.5 && s.watchAI)`));
+  await nav('history');
+  await click('#growthList [data-growth]');
+  check('Growth isolates the source without selecting it',await ev(`state.view==='ai' && !$('aiSource').hidden && !$('aiRows').innerText.includes('Windsurf') && $('aiClean').disabled`));
+  await click('#aiSource button');
+  await nav('overview');
+  await click('#openTips');
+  await fit('AI suggestions');
+  check('Suggestions include only verified older caches',await ev(`$('aiRows').querySelectorAll('[data-suggestion]').length===1 && $('aiRows').innerText.includes('Cursor') && !$('aiRows').innerText.includes('Windsurf') && $('aiActions').hidden`));
+  await capture('suggestions');
+  await click('[data-suggestion]');
+  await until(`!$('confirm').hidden`);
+  check('Suggested cleanup requires confirmation for one cache',await ev(`$('confirm').innerText.includes('Cursor') && !$('confirm').innerText.includes('Windsurf')`));
+  await click('#cNo');
+  check('Cancelling a suggestion preserves data',fs.existsSync(path.join(fixture,'roaming/Cursor/GPUCache/data_0')));
+  await click('[data-ai-tab="tools"]');
   await resize(1064,681);
   await nav('overview');
   const current=(await ev('dw.updateStatus()')).current;
@@ -226,6 +250,8 @@ try {
   await nav('ai');
   await capture('light-ai');
   check('English AI UI translated',await ev(`!/[一-龿]/.test($('view-ai').innerText)`));
+  await click('[data-ai-tab="suggestions"]');
+  check('After cleanup English suggestions are empty',await ev(`$('aiRows').innerText.includes('No caches meet') && !$('aiRows').querySelector('[data-suggestion]')`));
   await send('Emulation.clearDeviceMetricsOverride');
   check('No runtime errors',logs.length===0,logs.join(' '));
 } finally { ws.close(); }

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import i18n from '../src/shared/i18n.js';
+import insights from '../src/main/insights.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const G = 2 ** 30;
@@ -41,7 +42,13 @@ const ai = [
   ['demo-api', 'playwright-report', 1.8, 'output', 'review', 'projects'],
 ].map(([tool, leaf, size, kind, risk, group = 'tools'], i) => ({
   id: String(i), tool, path: path.win32.join('C:\\Demo', tool, leaf), size: gb(size), kind, risk,
-  group, modified: when - i * day, reclaimable: risk === 'safe' ? gb(size) : 0,
+  group, modified: when - (i === 0 ? 14 : i + 1) * day, reclaimable: risk === 'safe' ? gb(size) : 0,
+}));
+const increases = [
+  ['Ollama', 'ai', 32.6, 8.4], ['docker.buildcache', 'docker', 8.2, 3.6],
+  ['dev.npm', 'dev', 5.6, 1.5], ['win.temp.user', 'windows', 2.3, 0.46],
+].map(([name, group, size, delta]) => ({
+  name, group, size: gb(size), delta: gb(delta), from: when - day, at: when, alert: delta >= 2,
 }));
 const free = [152,150,148,144,165,167,164,161,159,152,154,151,150,180,178,176,178,175,171,168,163,162,159,172,170,168,164,191,188,186];
 const series = {
@@ -79,13 +86,14 @@ function demo(data) {
     onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: noop,
     onDupProgress: noop, onAIProgress: noop, onScanStage: fn => { onStage = fn; return noop; },
     getCatalogues: async () => data.catalogues, getSettings: async () => data.settings,
-    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.0.0', phase: 'idle' }),
+    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.1.0', phase: 'idle' }),
+    growth: async () => data.growth, onGrowth: noop,
     cleanHistory: async () => data.history, historySeries: async () => data.series,
     scan: async () => {
       if (onStage) { onStage('drive'); onStage('docker'); return new Promise(() => {}); }
       return data.scan;
     },
-    aiScan: async () => ({ items: data.ai, errors: [], batch: 'demo' }),
+    aiScan: async () => ({ items: data.ai, errors: [], batch: 'demo', expires: Date.now()+1800000, suggestions: data.suggestions }),
     restartRisk: async () => ['demo-api'],
     analyzeStart: async () => data.analysis, findDuplicates: async () => data.duplicates,
   };
@@ -103,7 +111,8 @@ async function capture(language, theme, subdir) {
   const data = {
     catalogues: i18n.CATALOGUES, settings: { languages: i18n.LANGUAGES, language, resolvedLang: language,
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
-      notifyFreePercent: 15, recentRoots: [tree.path] },
+      notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
+    suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
     history, series, ai, scan: { items, drive, when, docker: { available: true, stats: { running: 4 } } },
     analysis: { ok: true, root: tree, dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
     duplicates: { ok: true, groups, wasted: groups.reduce((n, g) => n + g.size, 0) },
@@ -112,8 +121,9 @@ async function capture(language, theme, subdir) {
   web.debugger.attach();
   await web.debugger.sendCommand('Page.enable');
   await web.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `(${demo})(${JSON.stringify(data)})` });
-  await web.debugger.sendCommand('Emulation.setDeviceMetricsOverride',
-    { width: 1180, height: 780, deviceScaleFactor: 1.5, mobile: false });
+  const resize = height => web.debugger.sendCommand('Emulation.setDeviceMetricsOverride',
+    { width: 1180, height, deviceScaleFactor: 1.5, mobile: false });
+  await resize(780);
   await win.loadFile(path.join(root, 'src', 'renderer', 'index.html'));
   console.log('Loaded renderer');
   const run = expr => web.executeJavaScript(expr);
@@ -145,8 +155,11 @@ async function capture(language, theme, subdir) {
     await shot('docker', "selectView('docker')", '[data-id="vhdx:demo"]');
     await shot('confirm', `document.querySelector('[data-id="vhdx:demo"]').click(); $('btnClean').click()`, '#confirm');
     await shot('ai', "$('cNo').click(); selectView('ai'); $('aiSelect').click()", '#aiRows input:checked');
-    await shot('history', "selectView('history')", '#histList .cleanlog-row');
-    await shot('update', `selectView('overview'); paintUpdate({current:'2.0.0-beta.2',latest:'2.0.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
+    await shot('suggestions', "document.querySelector('[data-ai-tab=suggestions]').click()", '[data-suggestion]');
+    await resize(1120);
+    await shot('history', "selectView('history')", '#growthList .above');
+    await resize(780);
+    await shot('update', `selectView('overview'); paintUpdate({current:'2.0.0',latest:'2.1.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
   }
   win.destroy();
 }

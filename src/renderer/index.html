@@ -14,7 +14,7 @@
 <div class="shell">
 
   <aside class="side">
-    <div class="brand"><img src="../../assets/ui/brand.svg" alt=""><span>DiskWarden</span></div>
+    <div class="brand"><img src="../../assets/icon.svg" alt=""><span>DiskWarden</span></div>
     <nav class="nav" id="nav">
       <span class="nav-label" data-i18n="nav.work"></span>
       <button type="button" class="nav-i on" data-view="overview" data-i18n-title="nav.overview"><i class="glyph" style="--icon:url('../../assets/ui/layout-dashboard.svg')"></i><span data-i18n="nav.overview"></span></button>
@@ -78,7 +78,9 @@
           </div>
           <div class="surface trend-card">
             <div class="section-heading"><h2 data-i18n="trend.title"></h2><button class="link" data-goto="history" data-i18n="summary.days"></button></div>
-            <div class="trend-readout"><strong id="freeNow">—</strong><span id="trendDelta"></span></div>
+            <div class="trend-readout"><strong id="freeNow">—</strong><span id="trendDelta"></span>
+              <button class="growth-alert" id="growthAlert" data-goto="history" hidden></button>
+            </div>
             <div class="trend" id="trendBox" hidden>
               <svg class="trend-svg" id="trendSvg" viewBox="0 0 600 140" preserveAspectRatio="none"></svg>
               <div id="trendStat" class="trend-stat"></div>
@@ -89,7 +91,7 @@
         <div class="surface sources">
           <div class="section-heading"><h2 data-i18n="summary.sources"></h2>
             <div class="head-acts"><button class="link" id="toggleList" aria-expanded="false" data-i18n="summary.all"></button>
-            <button class="btn ghost small" data-goto="ai" data-i18n="ai.review"></button></div>
+            <button class="btn ghost small" id="openTips" data-i18n="ai.suggestions"></button></div>
           </div>
           <div class="source-grid source-head">
             <span data-i18n="summary.category"></span><span data-i18n="summary.share"></span>
@@ -127,6 +129,7 @@
       <div id="aiStats" class="metrics surface"></div>
       <div class="section-heading ai-filters">
         <div id="aiTabs" class="segmented">
+          <button data-ai-tab="suggestions" data-i18n="ai.suggestions"></button>
           <button data-ai-tab="tools" data-i18n="ai.tools"></button>
           <button data-ai-tab="models" data-i18n="ai.models"></button>
           <button data-ai-tab="projects" data-i18n="ai.projects"></button>
@@ -135,6 +138,7 @@
         <button class="btn ghost small" id="aiFilter"></button>
       </div>
       <div id="aiIssues" class="notice" hidden></div>
+      <div id="aiSource" class="notice" hidden><span></span><button class="link" data-i18n="ai.clearFilter"></button></div>
       <div class="surface ai-table">
         <div class="section-heading"><h2 id="aiGroup"></h2><button class="link" id="aiSelect" data-i18n="btn.selSafe"></button></div>
         <div id="aiHead" class="ai-grid table-head">
@@ -153,6 +157,14 @@
       <header class="head"><div><h1 data-i18n="nav.history"></h1><div class="head-s" data-i18n="summary.days"></div></div>
         <button class="btn ghost" data-goto="analyze" data-i18n="summary.explore"></button></header>
       <div id="historyStats" class="metrics surface"></div>
+      <section class="surface growth-panel" aria-labelledby="growthTitle">
+        <div class="section-heading">
+          <h2 id="growthTitle" data-i18n="growth.title"></h2>
+          <button id="growthLimit" class="link"></button>
+        </div>
+        <div id="growthList"></div>
+        <div class="growth-foot"><span data-i18n="growth.explain"></span><button id="growthMore" class="link" hidden></button></div>
+      </section>
       <div id="historyChart" class="surface"></div>
       <div class="history-grid"><div id="logArea"></div><div id="growth" class="surface"></div></div>
     </section>
@@ -288,6 +300,10 @@
           <input type="number" id="setCache" min="1" max="500" class="num"></label>
         <label class="setrow"><span><b data-i18n="set.free"></b><i data-i18n="set.free.sub"></i></span>
           <input type="number" id="setFree" min="1" max="90" class="num"></label>
+        <label class="setrow"><span><b data-i18n="growth.setting"></b><i data-i18n="growth.hint"></i></span>
+          <input type="number" id="setGrowth" min="0.1" max="1000" step="0.1" class="num"></label>
+        <label class="setrow"><span><b data-i18n="growth.watch"></b><i data-i18n="growth.watchHint"></i></span>
+          <input type="checkbox" id="setWatchAI"></label>
         <label class="setrow"><span><b data-i18n="set.sched"></b><i data-i18n="set.sched.sub"></i></span>
           <input type="checkbox" id="setSched"></label>
         <label class="setrow"><span><b data-i18n="set.updates"></b><i data-i18n="set.updates.sub"></i></span>
@@ -313,7 +329,7 @@
 </div>
 
 <dialog id="scanDialog" class="panel" aria-labelledby="scanTitle">
-  <div class="job-title"><img src="../../assets/ui/brand.svg" alt="">DiskWarden</div>
+  <div class="job-title"><img src="../../assets/icon.svg" alt="">DiskWarden</div>
   <div class="job-main">
     <div class="job-dial">
       <svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="50"/><circle id="scanArc" cx="55" cy="55" r="50" pathLength="100"/></svg>

@@ -131,6 +131,51 @@ const desktop = (() => {
     }
   }
 
+  let report, showAll=false, sequence=0;
+  function paintGrowth(value) {
+    report=value;
+    const { increases, compared, limit }=value;
+    const alerts=increases.filter(i=>i.alert);
+    const label=i=>i.group==='ai'?i.name:t('item.'+i.name);
+    const chip=$('growthAlert');
+    chip.hidden=!alerts.length;
+    chip.innerHTML=glyph('bell')+esc(t('growth.count',{n:alerts.length}));
+    chip.title=alerts.length ? label(alerts[0])+' · '+signed(alerts[0].delta) : '';
+    $('growthLimit').textContent=t('growth.limit',{size:bytes(limit)});
+    $('growthMore').hidden=increases.length<=3;
+    $('growthMore').textContent=t(showAll?'growth.less':'growth.more',{n:increases.length});
+    const stamp=ms=>new Date(ms).toLocaleString(state.lang,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    const visible=showAll?increases:increases.slice(0,3);
+    $('growthList').innerHTML=visible.map((i,k)=>{
+      const meta=t('growth.since',{start:stamp(i.from),end:stamp(i.at)});
+      return `<button class="growth-row${i.alert?' above':''}" data-growth="${k}">
+        <span class="source-label"><i class="tile">${glyph(icons[i.group])}</i>
+        <span>${esc(label(i))}<small>${esc(meta)}</small></span></span>
+        <span class="growth-bar"><i style="transform:scaleX(${i.delta/increases[0].delta})"></i></span>
+        <span class="growth-current">${esc(t('growth.current',{size:bytes(i.size)}))}</span>
+        <strong>${i.alert?glyph('bell'):''}${signed(i.delta)}</strong>${glyph('chevron-right')}</button>`;
+    }).join('') || `<p class="growth-empty">${esc(t(compared?'growth.steady':'growth.learning'))}</p>`;
+  }
+
+  async function refreshGrowth() {
+    const ticket=++sequence;
+    const result=await window.dw.growth();
+    if (ticket===sequence) paintGrowth(result);
+  }
+
+  function openGrowth(event) {
+    const button=event.target.closest('[data-growth]');
+    if (!button) return;
+    const source=report.increases[Number(button.dataset.growth)];
+    selectView(source.group);
+    if (source.group==='ai') return aiView.filterSource(source.name,source.at);
+    const row=[...$('reviewList').querySelectorAll('.row')].find(el=>el.dataset.id===source.name);
+    if (row) {
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:'center',behavior:reduced()?'instant':'smooth'});
+    }
+  }
+
   function expand(open) {
     $('reviewList').hidden=!open;
     $('toggleList').setAttribute('aria-expanded',String(open));
@@ -179,6 +224,14 @@ const desktop = (() => {
   }
 
   function wire() {
+    window.dw.onGrowth(value=>{sequence++;paintGrowth(value);});
+    $('growthList').onclick=openGrowth;
+    $('growthMore').onclick=()=>{showAll=!showAll;paintGrowth(report);};
+    $('growthLimit').onclick=()=>{selectView('settings');$('setGrowth').focus();};
+    $('openTips').onclick=()=>{
+      selectView('ai');
+      $('aiTabs').querySelector('[data-ai-tab="suggestions"]').click();
+    };
     $('hideScan').onclick=()=>$('scanDialog').close();
     $('logArea').appendChild($('cleanLog'));
     $('logArea').insertAdjacentHTML('beforeend','<div class="cleanlog" id="emptyHistory" data-i18n="summary.empty" hidden></div>');
@@ -213,5 +266,5 @@ const desktop = (() => {
     for (const id of ['confirm','overlay']) new MutationObserver(modal).observe($(id),{attributeFilter:['hidden']});
   }
 
-  return { render, wire, expand, paintTrend, metric, glyph, signed, sum, dial, rescan };
+  return { render, wire, expand, paintTrend, refreshGrowth, metric, glyph, signed, sum, dial, rescan };
 })();

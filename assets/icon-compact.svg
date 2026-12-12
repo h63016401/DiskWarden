@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="DiskWarden">
+  <defs>
+    <linearGradient id="left" x1="0" y1="0" x2=".35" y2="1">
+      <stop stop-color="#50fbe0"/><stop offset=".55" stop-color="#10bde7"/><stop offset="1" stop-color="#164fe1"/>
+    </linearGradient>
+    <linearGradient id="rise" x1=".3" y1="1" x2=".7" y2="0">
+      <stop stop-color="#21a9ff"/><stop offset="1" stop-color="#294ade"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".3" y1="0" x2=".7" y2="1">
+      <stop stop-color="#8074ff"/><stop offset="1" stop-color="#5120c4"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="1" x2=".7" y2="0">
+      <stop stop-color="#803cff"/><stop offset=".5" stop-color="#cd65ff"/><stop offset="1" stop-color="#ffb878"/>
+    </linearGradient>
+  </defs>
+  <path d="M.5 6Q0 4 2 4H5Q7 4 7.5 6L13 28H9Q6.5 28 5.8 25.5Z" fill="url(#left)"/>
+  <path d="M6 26Q7.4 27.6 8.4 24L13 10Q13.6 8 16 8H18L14 25Q13.1 28 10.6 28H9Q6.7 28 6 26Z" fill="url(#rise)"/>
+  <path d="M13 10Q13.7 8 16 8Q18.5 8 19 10L24.5 27.9H21Q18.8 27.9 18 25L14.4 12Q14 10.1 13 10Z" fill="url(#fold)"/>
+  <path d="M18.1 25.4Q19.6 28 20.7 23.5L25 6Q25.6 4 27.6 4H30Q32 4 31.5 6L26.1 25.5Q25.4 28 23 28H21Q18.7 28 18.1 25.4Z" fill="url(#right)"/>
+</svg>

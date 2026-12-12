@@ -26,9 +26,47 @@ const aiView = (() => {
     }
   }
 
+  let filter='', filterAt=0, expiryTimer;
+  function filterSource(name,at) {
+    const match=items().find(i=>i.tool===name && i.group!=='projects');
+    filter=name;
+    filterAt=at;
+    tab=match?.group || (['Ollama','Hugging Face','LM Studio','ComfyUI','Stable Diffusion'].includes(name)?'models':'tools');
+    safeOnly=false;
+    selected.clear();
+    limit=100;
+    render();
+  }
+
+  function renderSuggestions(tips) {
+    if (!data || job) return `<p class="empty">${esc(t(job?'ai.scan':'ai.noScan'))}</p>`;
+    if (Date.now()>=data.expires) return `<p class="empty">${esc(t('ai.stale'))}</p>`;
+    const head=`<div class="tips-intro"><div><strong>${bytes(desktop.sum(tips,'bytes'))}</strong>
+      <span>${esc(t('ai.tipTotal'))}</span></div><p>${esc(t('ai.tipRule'))}</p></div>`;
+    const rows=tips.map(({item,days,bytes:size})=>
+      `<div class="tip-row">
+        <button class="item-info" data-item="${item.id}">${source(item)}</button>
+        <div class="tip-reason"><strong>${esc(t('ai.tipAge',{n:days}))}</strong>
+          <small>${esc(t('ai.tipEffect',{tool:item.tool}))}</small></div>
+        <b>${bytes(size)}</b>
+        <button class="btn ghost small" data-suggestion="${item.id}">${esc(t('ai.confirm'))}</button>
+      </div>`).join('');
+    return head+(rows || `<p class="empty">${esc(t('ai.noTips'))}</p>`);
+  }
+
   function render() {
     const {metric,sum}=desktop;
-    const byGroup=items().filter(i=>i.group===tab);
+    const eligibleById=new Map(items().filter(eligible).map(i=>[i.id,i]));
+    const tips=(data?.suggestions||[]).map(tip=>({...tip,item:eligibleById.get(tip.id)})).filter(tip=>tip.item);
+    const suggestions=tab==='suggestions';
+    const count=data && Date.now()<data.expires ? tips.length : 0;
+    const suffix=count?' · '+count:'';
+    $('openTips').textContent=t('ai.suggestions')+suffix;
+    $('aiTabs').querySelector('[data-ai-tab="suggestions"]').textContent=t('ai.suggestions')+suffix;
+    $('aiSource').hidden=!filter;
+    $('aiSource').querySelector('span').textContent=filter && filterAt>(data?.observedAt||0)
+      ? t('ai.newerSample',{tool:filter}) : filter;
+    const byGroup=items().filter(i=>i.group===tab && (!filter || i.tool===filter));
     const list=byGroup.filter(i=>!safeOnly || eligible(i));
     const dup=tab==='duplicates';
     const tools=tab==='tools';
@@ -41,10 +79,10 @@ const aiView = (() => {
       b.classList.toggle('active',b.dataset.aiTab===tab);
       b.setAttribute('aria-pressed',String(b.dataset.aiTab===tab));
     }
-    $('aiGroup').textContent=t('ai.'+tab)+' · '+(dup?groups():list).length;
+    $('aiGroup').textContent=suggestions?t('ai.tipTitle'):t('ai.'+tab)+' · '+(dup?groups():list).length;
     $('aiSelect').hidden=!tools || !list.some(eligible);
     $('aiSelect').disabled=!!job;
-    $('aiHead').hidden=dup;
+    $('aiHead').hidden=dup || suggestions;
     $('aiFilter').hidden=!tools;
     $('aiFilter').textContent=t(safeOnly?'ai.show':'ai.filter');
     $('aiFilter').setAttribute('aria-pressed',String(safeOnly));
@@ -59,7 +97,9 @@ const aiView = (() => {
     $('aiIssues').textContent=msgs.join(' ');
     if (data?.errors.length) $('aiIssues').insertAdjacentHTML('beforeend',button('issues','ai.details'));
     let html='';
-    if (dup) {
+    if (suggestions) {
+      html=renderSuggestions(tips);
+    } else if (dup) {
       html=`<div class="compare"><span>${esc(t('ai.compareHint'))} ${esc(t('ai.duplicateHint'))}</span>
         <button class="btn small" data-action="compare" ${!data?.candidates||job?'disabled':''}>${esc(t('ai.hash',{n:data?.candidates||0}))}</button></div>`;
       html+=groups().slice(0,limit).map((g,k)=>`<button class="duplicate-row" data-pair="${k}">
@@ -73,7 +113,7 @@ const aiView = (() => {
         <b>${bytes(i.size)}</b><span>${date(i)}</span>${risk(i)}
         <button class="link" data-item="${i.id}">${esc(t('ai.details'))} ›</button>
       </div>`).join('');
-      if (!list.length) html=`<div class="empty">${esc(t(job?'ai.scan':tab==='projects'?'ai.noProject':'ai.empty'))}</div>`;
+      if (!list.length) html=`<div class="empty">${esc(t(job?'ai.scan':filter?'ai.filteredEmpty':tab==='projects'?'ai.noProject':'ai.empty'))}</div>`;
     }
     if ((dup?groups():list).length>limit) html+=button('more','ai.more');
     $('aiRows').innerHTML=html;
@@ -108,7 +148,7 @@ const aiView = (() => {
       detail('ai.path',i.path)+detail('ai.reason',t('ai.reason.'+i.kind)+(i.git?' '+t('ai.git.'+i.git):''))+
       detail('ai.effect',canClean?t('ai.noAuto'):i.kind==='model'?t('ai.original',{tool:i.tool}):t('ai.readonly'))+models+
       `<div class="drawer-actions">${button('reveal','ai.open')}${i.group==='projects'?button('ignore','ai.ignore'):''}
-      ${canClean?button('select',selected.has(i.id)?'ai.unselect':'ai.select',''):''}</div>`;
+      ${canClean && tab!=='suggestions'?button('select',selected.has(i.id)?'ai.unselect':'ai.select',''):''}</div>`;
     open(t('ai.details'),body,b=>{
       if (b.hasAttribute('data-weight')) return window.dw.revealPath(i.weights[Number(b.dataset.weight)].path);
       if (b.dataset.action==='reveal') return window.dw.revealPath(i.path);
@@ -162,6 +202,8 @@ const aiView = (() => {
       else if (compare) comparison=res;
       else {
         data=res;
+        clearTimeout(expiryTimer);
+        expiryTimer=setTimeout(()=>render(),Math.max(1,res.expires-Date.now()+5));
         comparison=null;
         selected.clear();
         limit=100;
@@ -176,9 +218,9 @@ const aiView = (() => {
     return !notice;
   }
 
-  async function clean() {
-    const list=chosen();
+  async function clean(list=chosen()) {
     if (!list.length || job || !data) return;
+    if (Date.now()>=data.expires) { notice='stale';render();return; }
     const snapshot=data;
     const bodyHtml=`<div class="drawer-stat surface">${esc(t('summary.estimate'))}<strong>${bytes(desktop.sum(list,'reclaimable'))}</strong></div>`+
       list.map(i=>`<div class="config-row">${source(i)}<b>${bytes(i.reclaimable)}</b></div>`).join('')+
@@ -222,13 +264,15 @@ const aiView = (() => {
       const b=e.target.closest('[data-ai-tab]');
       if (!b) return;
       tab=b.dataset.aiTab;
+      filter='';
       selected.clear();
       limit=100;
       safeOnly=false;
       render();
     };
     $('aiFilter').onclick=()=>{safeOnly=!safeOnly; render();};
-    $('aiSelect').onclick=()=>{items().filter(eligible).forEach(i=>selected.add(i.id));selection();};
+    $('aiSource').querySelector('button').onclick=()=>{filter='';render();};
+    $('aiSelect').onclick=()=>{items().filter(i=>eligible(i) && (!filter || i.tool===filter)).forEach(i=>selected.add(i.id));selection();};
     $('aiClear').onclick=()=>{selected.clear();selection();};
     $('aiRows').onchange=e=>{
       const box=e.target;
@@ -239,6 +283,10 @@ const aiView = (() => {
     $('aiRows').onclick=e=>{
       const b=e.target.closest('button');
       if (!b) return;
+      if (b.dataset.suggestion) {
+        const item=items().find(i=>i.id===b.dataset.suggestion && eligible(i));
+        if (item && data.suggestions.some(s=>s.id===item.id)) clean([item]);
+      }
       if (b.dataset.item) inspect(items().find(i=>i.id===b.dataset.item));
       if (b.dataset.pair) inspectPair(groups()[Number(b.dataset.pair)]);
       if (b.dataset.action==='compare') scan(true);
@@ -248,7 +296,7 @@ const aiView = (() => {
     $('aiFolders').onclick=$('setFolders').onclick=()=>config();
     $('aiRescan').onclick=()=>scan();
     $('stopScan').onclick=()=>window.dw.aiCancel();
-    $('aiClean').onclick=clean;
+    $('aiClean').onclick=()=>clean();
     window.dw.onAIProgress(p=>{
       if (job==='clean') {
         setLive(p.tool);
@@ -258,5 +306,5 @@ const aiView = (() => {
       else if (!p.done) $('scanMessage').textContent=t(job==='compare'?'ai.comparing':'ai.running',{n:p.count,tool:p.tool});
     });
   }
-  return {wire,render,scan,data:()=>data,running:()=>!!job};
+  return {wire,render,scan,filterSource,data:()=>data,running:()=>!!job};
 })();

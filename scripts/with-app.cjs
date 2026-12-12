@@ -75,8 +75,15 @@ async function waitForCdp(timeoutMs = 60000) {
       fs.mkdirSync(path.dirname(p),{recursive:true});
       fs.writeFileSync(p,content);
     }
+    const old=new Date(Date.now()-10*86400000);
+    const cache=path.join(fixture,'roaming/Cursor/GPUCache');
+    fs.truncateSync(path.join(cache,'data_0'),12*1024**2);
+    for (const name of ['data_0','keep.md']) fs.utimesSync(path.join(cache,name),old,old);
+    fs.writeFileSync(path.join(profile,'growth.json'),JSON.stringify({
+      ai:[{at:Date.now()-6*3600000,values:{Cursor:100,Windsurf:0}}]
+    }));
     fs.writeFileSync(path.join(profile,'settings.json'),JSON.stringify({
-      language:'zh-TW',theme:'dark',ai:{projects:[path.join(fixture,'demo')]},
+      language:'zh-TW',theme:'dark',notifyGrowthGB:2,ai:{projects:[path.join(fixture,'demo')]},
     }));
     fs.writeFileSync(path.join(profile,'history.json'),JSON.stringify(
       Array.from({length:28},(_,i)=>({at:Date.now()-(28-i)*86400000,

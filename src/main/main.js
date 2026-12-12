@@ -17,11 +17,13 @@ const TEST_PROFILE = !app.isPackaged && process.env.DW_TEST_PROFILE;
 if (TEST_PROFILE) app.setPath('userData', TEST_PROFILE);
 const ROOT = path.join(__dirname, '..', '..');
 const USER_DIR = app.getPath('userData');
+const APP_ICON = path.join(ROOT, 'assets', 'app-256.png');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const HISTORY_FILE = path.join(USER_DIR, 'history.json');
 const CLEANS_FILE = path.join(USER_DIR, 'cleans.json');
 const SNAPSHOT_DIR = path.join(USER_DIR, 'snapshots');
 const { createUpdates } = require('./updates');
+const { createMonitor, standardUsage, threshold } = require('./insights');
 
 let win = null;
 let tray = null;
@@ -41,6 +43,8 @@ const DEFAULTS = {
   sampleMinutes: 30,
   notifyBuildCacheGB: 20,
   notifyFreePercent: 15,
+  notifyGrowthGB: 2,
+  watchAI: true,
   notificationsEnabled: true,
   // Ask GitHub for the latest release once a day; a tray app nobody reopens
   // otherwise never learns there is a newer build.
@@ -75,6 +79,29 @@ function readJson(file, fallback) {
   }
 }
 let settings = readJson(SETTINGS_FILE, DEFAULTS);
+settings.notifyGrowthGB = threshold(settings.notifyGrowthGB);
+const monitor = createMonitor({
+  file: path.join(USER_DIR, 'growth.json'),
+  settings: () => settings,
+  changed: report => {
+    if (win && !win.isDestroyed()) win.webContents.send('growth:changed', report);
+  },
+  notify: alerts => {
+    if (TEST_PROFILE || !Notification.isSupported()) return false;
+    const top = alerts[0];
+    const name = top.group === 'ai' ? top.name : t('item.' + top.name);
+    const note = new Notification({
+      title: t('growth.title'), icon: APP_ICON,
+      body: t(alerts.length===1?'growth.single':'growth.notification', { name, size: bytes(top.delta), n: alerts.length }),
+    });
+    note.on('click', () => {
+      showWindow();
+      win?.webContents.send('navigate', { action:'history' });
+    });
+    note.show();
+    return true;
+  },
+});
 
 async function saveSettings() {
   await fsp.mkdir(USER_DIR, { recursive: true });
@@ -175,7 +202,7 @@ const updates = createUpdates({
     if (TEST_PROFILE || info.phase!=='available' || lastUpdateNotification===info.latest ||
         (win?.isVisible() && !win.isMinimized()) || !settings.notificationsEnabled || !Notification.isSupported()) return;
     lastUpdateNotification=info.latest;
-    const note = new Notification({title:'DiskWarden', body:t('update.pill',{v:info.latest})});
+    const note = new Notification({title:'DiskWarden', icon:APP_ICON, body:t('update.pill',{v:info.latest})});
     note.on('click', showWindow);
     note.show();
   },
@@ -191,48 +218,20 @@ function registerFileAction(channel, action) {
 
 // -------------------------------------------------------------------- tray --
 
-/** Tray icon tinted by how much room is left: indigo -> amber -> red.
- *  Recolouring is done here rather than by shipping three PNGs so the tint
- *  always matches the thresholds in settings. Results are cached because the
- *  tray is refreshed on every scan. */
+// The tray has a separate pixel-aligned mark for each scale and capacity level.
 const trayIconCache = new Map();
 
 function trayIcon(freePercent) {
   const pct = Number.isFinite(freePercent) ? freePercent : 100;
-  const level = pct < 7 ? 'crit' : pct < 15 ? 'warn' : 'ok';
-  if (trayIconCache.has(level)) return trayIconCache.get(level);
-
-  const tint = { ok: [94, 106, 210], warn: [210, 153, 34], crit: [229, 83, 75] }[level];
-
-  let img = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray-32.png'));
-  if (img.isEmpty()) img = nativeImage.createFromPath(path.join(ROOT, 'build', 'icon-32.png'));
-
-  try {
-    // Repaint the indigo ring pixels; the white arrows and dark tile stay put.
-    const size = img.getSize();
-    const buf = img.toBitmap(); // BGRA
-    for (let i = 0; i < buf.length; i += 4) {
-      const b = buf[i];
-      const g = buf[i + 1];
-      const r = buf[i + 2];
-      const a = buf[i + 3];
-      if (a < 24) continue;
-      // The ring is the only strongly blue-dominant region in the icon.
-      if (b > r + 24 && b > 70) {
-        const scale = b / 210;
-        buf[i] = Math.min(255, Math.round(tint[2] * scale));
-        buf[i + 1] = Math.min(255, Math.round(tint[1] * scale));
-        buf[i + 2] = Math.min(255, Math.round(tint[0] * scale));
-      }
-    }
-    img = nativeImage.createFromBitmap(buf, { width: size.width, height: size.height });
-  } catch {
-    // A failed tint must never cost us the tray icon itself.
+  const level = pct < 7 ? 'crit-' : pct < 15 ? 'warn-' : '';
+  if (!trayIconCache.has(level)) {
+    const asset = size => path.join(ROOT, 'assets', `tray-${level}${size}.png`);
+    let image = nativeImage.createFromPath(asset(16));
+    if (image.isEmpty()) image = nativeImage.createFromPath(APP_ICON).resize({width:16, height:16});
+    if (fs.existsSync(asset(32))) image.addRepresentation({scaleFactor:2, buffer:fs.readFileSync(asset(32))});
+    trayIconCache.set(level, image);
   }
-
-  const out = img.resize({ width: 16, height: 16 });
-  trayIconCache.set(level, out);
-  return out;
+  return trayIconCache.get(level);
 }
 
 function buildTrayMenu() {
@@ -364,7 +363,7 @@ function createWindow() {
     // colour between opening and the first paint.
       backgroundColor: activeTheme() === 'light' ? '#f3f5f9' : '#0e1117',
     autoHideMenuBar: true,
-    icon: path.join(ROOT, 'build', 'icon.ico'),
+    icon: APP_ICON,
     webPreferences: {
         backgroundThrottling: !TEST_PROFILE,
         offscreen: Boolean(TEST_PROFILE),
@@ -435,6 +434,7 @@ async function doScan({ force = false } = {}) {
       const res = filterScan(await scanner.scanAll(stage=>win?.webContents.send('scan:stage',stage)));
       lastScan = res;
       refreshTray();
+      await monitor.record('standard', standardUsage(res.items));
       if (res.drive) {
         const sources = {docker:0,windows:0,dev:0};
         for (const item of res.items) {
@@ -485,7 +485,7 @@ function maybeNotify(res) {
   // Same condition should not nag on every sample.
   if (title && key !== lastNotifyKey) {
     lastNotifyKey = key;
-    const n = new Notification({ title, body, icon: path.join(ROOT, 'build', 'icon-256.png') });
+    const n = new Notification({ title, body, icon: APP_ICON });
     n.on('click', () => showWindow());
     n.show();
   }
@@ -495,13 +495,19 @@ function startSampling() {
   clearInterval(sampleTimer);
   const ms = Math.max(5, Number(settings.sampleMinutes) || 30) * 60000;
   sampleTimer = setInterval(() => {
-    doScan().catch(() => {});
+    if (!busy && !analysisCancel && !activeWrites) {
+      doScan().catch(() => {});
+      sampleAI().catch(() => {});
+    }
   }, ms);
 }
 
 // -------------------------------------------------------------------- ipc ---
 
-const { protection, aiRunning } = require('./ai-ipc')({ settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE });
+const { protection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
+  settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE, monitor,
+});
+ipcMain.handle('growth:read', () => monitor.report());
 
 function filterScan(scan) {
   const protectedPath=protection();
@@ -688,6 +694,8 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   const allowed = Object.fromEntries(Object.entries(patch || {}).filter(([k]) =>
     Object.hasOwn(DEFAULTS,k) && k!=='recentRoots' && typeof patch[k]===typeof DEFAULTS[k]));
   settings = { ...settings, ...allowed };
+  if (Object.hasOwn(allowed,'notifyGrowthGB')) settings.notifyGrowthGB=threshold(allowed.notifyGrowthGB);
+  if (!settings.watchAI) stopObservation();
   await saveSettings();
   applyAutoLaunch();
   startSampling();

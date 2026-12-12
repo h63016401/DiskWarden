@@ -37,6 +37,16 @@ test('stable and beta releases use distinct channels and the exact commit', asyn
   }
 });
 
+test('2.1.0 upgrades stable 2.0.0 with bilingual instructions and release metadata', async () => {
+  const current = metadata('2.1.0');
+  assert.equal(await decide(current, 'current', responses({ 'releases/latest': { tag_name:'v2.0.0' } })), null);
+  const args = releaseArgs(current, 'example/repo', 'current', 'checksum');
+  const notes = args[args.indexOf('--notes') + 1];
+  assert.match(notes, /DiskWarden 2\.1\.0 正式版/);
+  assert.match(notes, /Update & restart/);
+  assert.ok(args.includes('--latest'));
+});
+
 test('repeated builds preserve published files, stale builds cannot publish', async () => {
   const get = responses({ 'releases/tags/v2.0.0': { draft: false } });
   assert.match(await decide(stable, 'current', get), /already published/);

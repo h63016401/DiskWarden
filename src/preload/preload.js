@@ -43,6 +43,12 @@ contextBridge.exposeInMainWorld('dw', {
   openUrl: (url) => ipcRenderer.invoke('shell:openUrl', url),
   vhdxInside: (id) => ipcRenderer.invoke('vhdx:inside', id),
   historySeries: () => ipcRenderer.invoke('history:series'),
+  growth: () => ipcRenderer.invoke('growth:read'),
+  onGrowth: cb => {
+    const handler = (_, value) => cb(value);
+    ipcRenderer.on('growth:changed', handler);
+    return () => ipcRenderer.removeListener('growth:changed', handler);
+  },
   cleanHistory: () => ipcRenderer.invoke('history:cleans'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: version => ipcRenderer.invoke('update:install', version),

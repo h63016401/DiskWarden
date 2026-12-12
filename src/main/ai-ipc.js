@@ -3,6 +3,7 @@ const { ipcMain, dialog } = require('electron');
 const path = require('node:path');
 const fsp = require('node:fs/promises');
 const { createInventory } = require('./ai');
+const { recommendations } = require('./insights');
 
 async function free(root) {
   try {
@@ -11,17 +12,35 @@ async function free(root) {
   } catch { return null; }
 }
 
-module.exports = function registerAI({ settings, saveSettings, recordClean, window, profile }) {
+module.exports = function registerAI({ settings, saveSettings, recordClean, window, profile, monitor }) {
   const roaming = profile ? path.join(profile, 'fixture','roaming') : process.env.APPDATA;
-  const inventory = createInventory(profile ? {
+  const options = profile ? {
     home:path.join(profile,'fixture'), roaming, env:{}, inUse:async()=>false,
-  } : {});
-  let active, current;
+  } : {};
+  const inventory = createInventory(options);
+  // A background measurement must never replace the user's one-use cleanup batch.
+  const observer = createInventory({ ...options, monitorOnly:true });
+  let active, current, background, lastObserved=0;
   const getConfig = () => ({ projects:[], models:[], exclude:[], ignored:[], ...settings().ai });
   const send = msg => window()?.webContents.send('ai:progress',msg);
 
+  const stopObservation = () => background?.abort();
+  async function sampleAI() {
+    if (!settings().watchAI || active || background || Date.now()-lastObserved < 30*60000) return;
+    background=new AbortController();
+    const { signal }=background;
+    try {
+      const { usage }=await observer.scan({ exclude:getConfig().exclude },signal);
+      if (!signal.aborted) {
+        lastObserved=Date.now();
+        await monitor.record('ai',usage);
+      }
+    } finally { background=null; }
+  }
+
   async function run(kind, fn) {
     if (active) return { error:'busy' };
+    stopObservation();
     const controller=new AbortController();
     active={kind,controller};
     try { return await fn(controller.signal); }
@@ -33,6 +52,10 @@ module.exports = function registerAI({ settings, saveSettings, recordClean, wind
 
   ipcMain.handle('ai:scan', () => run('scan', async signal => {
     current=await inventory.scan(getConfig(),signal,send);
+    current.suggestions=recommendations(current.items);
+    lastObserved=Date.now();
+    await monitor.record('ai',current.usage);
+    current.observedAt=Date.now();
     return current;
   }));
   ipcMain.handle('ai:cancel', () => {
@@ -69,11 +92,13 @@ module.exports = function registerAI({ settings, saveSettings, recordClean, wind
       if (active) return { error:'busy' };
       if (!cfg[group].includes(p)) cfg[group].push(p);
     } else return {error:'failed'};
+    stopObservation();
     inventory.invalidate();
     current=null;
     settings().ai=cfg;
+    if (group==='exclude') await monitor.resetAI();
     await saveSettings();
     return cfg;
   });
-  return { protection:()=>inventory.protection(getConfig()), aiRunning:()=>!!active };
+  return { protection:()=>inventory.protection(getConfig()), aiRunning:()=>!!active, sampleAI, stopObservation };
 };

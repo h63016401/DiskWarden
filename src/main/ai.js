@@ -70,12 +70,12 @@ function targets(home, roaming, env, cfg) {
     ['Hugging Face',path.join(hf,'xet')],
     ['LM Studio',path.join(home,'.lmstudio','models')],
     ['LM Studio',path.join(home,'.cache','lm-studio','models')],
-    ...cfg.models.map(p=>[path.basename(p),p]),
   ]) add(tool,'model',dir,'info','models');
   for (const [tool, root] of [['ComfyUI','ComfyUI'],['Stable Diffusion','stable-diffusion-webui']]) {
     add(tool,'model',path.join(home,root,'models'),'info','models');
     add(tool,'output',path.join(home,root,tool==='ComfyUI'?'output':'outputs'),'protected','models');
   }
+  for (const p of cfg.models) add(path.basename(p),'model',p,'info','models',{ custom:true });
   return dirs;
 }
 
@@ -102,7 +102,7 @@ async function running(tool) {
 }
 
 function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path.join(home,'AppData','Roaming'),
-  env=process.env, inUse=running, limit=60000, now=Date.now}={}) {
+  env=process.env, inUse=running, limit=60000, now=Date.now, monitorOnly=false}={}) {
   let snapshot;
   const invalidate = () => { snapshot = null; };
 
@@ -129,6 +129,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
     const locations=targets(home,roaming,env,cfg);
     const readOnly=[...cfg.projects,...locations.filter(t=>t.kind!=='cache').map(t=>t.dir)];
     const items = [], actions = new Map(), candidates = new Map(), errors = [];
+    const usage = {}, uncertain = new Set();
     const seen = new Map(), visited = new Set(), shared = [], gitCache = new Map();
     const ignored = new Set(cfg.ignored.map(v=>v.id));
     const excluded = p => cfg.exclude.some(dir=>under(p,dir));
@@ -192,6 +193,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
             }
             seen.set(id,p);
             item.size+=size; item.files++;
+            if (monitorOnly) continue;
             item.modified=Math.max(item.modified,Number(s.mtimeMs));
             const file={ path:p, size, stamp:fingerprint(s) };
             if (t.kind==='cache' && !overlapping && s.nlink===1n && cacheEntry(path.relative(dir,p))) {
@@ -224,6 +226,8 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
         }
         item.partial ||= truncated;
         if (item.partial) warn(dir,'partial');
+        if (t.group!=='projects' && !t.custom) usage[t.tool]=(usage[t.tool] || 0)+item.size;
+        if (monitorOnly) return;
         if (item.size===0) return;
         if (t.kind==='cache') {
           if (!allowed.length || item.partial) {
@@ -237,7 +241,16 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
       }
     }
 
-    for (const t of locations) await measure(t);
+    for (const t of locations) {
+      if (t.custom && monitorOnly) continue;
+      const before=errors.length;
+      await measure(t);
+      // Never compare a tool if even one of its roots was cut short.
+      if (truncated || errors.length!==before || errors.length>=30) uncertain.add(t.tool);
+    }
+    for (const name of uncertain) delete usage[name];
+    signal.throwIfAborted();
+    if (monitorOnly) return { usage };
     for (const root of cfg.projects) {
       const queue = [{ dir:root, project:root, repo:null }];
       while (queue.length && !truncated) {
@@ -278,7 +291,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
     const pairs=[...candidates.values()].filter(a=>a.length>1);
     snapshot={ batch, actions, pairs, shared, expires:now()+30*60*1000 };
     notify({count,tool:'',done:true});
-    return { batch, items:items.sort((a,b)=>b.size-a.size), errors, truncated, count,
+    return { batch, usage, expires:snapshot.expires, items:items.sort((a,b)=>b.size-a.size), errors, truncated, count,
       duplicates:shared, candidates:pairs.reduce((n,g)=>n+g.length,0) };
   }
 

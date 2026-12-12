@@ -3,6 +3,7 @@ dist/
 build/icon*.png
 build/icon.ico
 assets/tray-*.png
+assets/app-256.png
 *.log
 .DS_Store
 Thumbs.db

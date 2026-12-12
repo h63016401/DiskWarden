@@ -1,14 +1,14 @@
-# DiskWarden
+# <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**2.0.0 stable** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**2.1.0 stable** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app.
 
-**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v2.0.0/DiskWarden-Setup-2.0.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v2.0.0) · [Install and update](#install-and-update) · [AI storage](#ai-storage) · [Disk usage](#disk-usage)
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v2.1.0/DiskWarden-Setup-2.1.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v2.1.0) · [Install and update](#install-and-update) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
-![The 2.0 overview shows a ring chart of reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
+![The 2.1 overview shows a ring chart of reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
-In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The ring shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 2.0 interface with sample data.
+In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The ring shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 2.1 interface with sample data.
 
 ## First scan
 
@@ -23,17 +23,30 @@ In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible 
 
 | Current version | What to do |
 | --- | --- |
-| New installation or 1.x | Download and run `DiskWarden-Setup-2.0.0.exe`. Upgrading from 1.x requires this one manual installation. |
-| Installed 2.0.0 Beta 2 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
-| Installed 2.0.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
+| New installation or 1.x | Download and run `DiskWarden-Setup-2.1.0.exe`. Upgrading from 1.x requires this one manual installation. |
+| Installed 2.0 build | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
+| Installed 2.1.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-![An upgrade from Beta 2 to stable. The banner offers View release and Update & restart](docs/img/en/update.png)
+![An upgrade from 2.0.0 to 2.1.0. The banner offers View release and Update & restart](docs/img/en/update.png)
 
 The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
-> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-2.0.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
+> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-2.1.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
 
 ## AI storage
+
+### Suggestions
+
+Select **Suggestions** in Overview or AI storage. Recommendations are ranked by **verified reclaimable bytes**. Only rebuildable Cursor and Windsurf caches that pass the file checks and one of these thresholds appear.
+
+- At least **100 MB** with no changes for **24 hours**.
+- At least **10 MB** with no changes for **7 days**.
+
+![Two suggested caches showing estimated savings, days since modification and the impact of rebuilding](docs/img/en/suggestions.png)
+
+Click a name to review its location. Close the tool, then choose **Review & clean** on one row. Only that cache goes to confirmation. Cancel to keep it. Modification time is a hint. DiskWarden still checks the files and running tool before removal. If no suggestions appear, you can still review **Tool caches** manually.
+
+### Scope and safeguards
 
 ![Cursor and Windsurf caches selected for review. Conversations, snapshots and logs have a lock instead of a checkbox](docs/img/en/ai.png)
 
@@ -88,12 +101,19 @@ One scan populates **Folders**, **Largest**, **Types**, **Projects**, **Changes*
 
 ## Activity and tray
 
-![Activity with cleanup totals, net free space change, the last 30 days and a list of recent cleanups](docs/img/en/history.png)
+![Activity with 24-hour growth alerts, cleanup totals, net free space change, the last 30 days and a list of recent cleanups](docs/img/en/history.png)
+
+**Storage growth** compares the first and most recent readings per source within the last 24 hours. The first scan establishes a baseline. You need two comparable readings. A bell appears on Overview when any source grows by **2 GB** by default. Click it for a ranked list and select a source to inspect it. In this example, Ollama grew by 8.40 GB. Check whether you need the newly downloaded models in Ollama.
+
+- Coverage includes known AI tools and model stores, Docker build cache, Windows cleanup targets and developer caches. Growth includes protected data. Inspect the source for actual savings.
+- Click **Alert threshold** to set a value from 0.1 to 1,000 GB. With notifications enabled, a source can trigger one growth notification per 24 hours. Alerts from the same batch are grouped.
+- **Monitor AI tools in the background** defaults to on. Readings are at least 30 minutes apart and respect exclusions. The background check skips projects, custom model folders and cleanup. Turn it off to use startup and manual scans only.
+- Local `growth.json` stores standard source identifiers, sizes and timestamps. Changing AI folder exclusions resets the AI baseline.
 
 In this example, cleanups reclaimed **81 GB** over 30 days and free space increased by **34 GB**. The first number adds up cleanup records. The second compares the first and last samples, so it also reflects new files. The log shows up to 12 recent cleanups.
 
 - Left-click the tray icon for capacity, rescanning, standard cleanup and AI cache review. Closing the window leaves the app in the tray. Right-click and choose **Quit DiskWarden** to exit.
-- Background sampling reads capacity every 30 minutes by default without waking Docker. Adjust the interval and alert thresholds for free space and build cache in **Settings**.
+- Background scans run every 30 minutes by default. Adjust the interval and alert thresholds for free space and build cache in **Settings**.
 - Weekly cleanup uses Windows Task Scheduler on Sundays at 03:00. It processes safe standard items that do not require elevation and writes to `auto-clean.log`.
 
 ## Appearance and controls
@@ -113,13 +133,14 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-2.0.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data.
+The local build creates `dist/DiskWarden-Setup-2.1.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>
 
 | Run with `npm run` | Coverage |
 | --- | --- |
+| `icons`, `verify:icons` | Generate the ribbon W and its tray variants, then verify all ten embedded icon sizes in both Windows executables after packaging |
 | `verify:ai`, `verify:updates` | Cache eligibility, protected paths, expired scans, release channels and corrupted downloads |
 | `verify:compact`, `verify:compact-ui` | PowerShell quoting, elevated progress and status messages |
 | `verify:catalogue`, `verify:i18n`, `verify:theme` | Translation keys, placeholders, live language switching and contrast |

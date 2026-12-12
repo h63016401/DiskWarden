@@ -1,37 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="DiskWarden">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="DiskWarden">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#22242e"/>
-      <stop offset="1" stop-color="#0d0e12"/>
+    <linearGradient id="a" x1=".3" y1="0" x2=".5" y2="1">
+      <stop stop-color="#7afbe3"/><stop offset=".28" stop-color="#09d8db"/><stop offset=".7" stop-color="#146ef4"/><stop offset="1" stop-color="#1d31bc"/>
     </linearGradient>
-    <linearGradient id="ring" x1="0.1" y1="0" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#8b94f0"/>
-      <stop offset="0.55" stop-color="#5e6ad2"/>
-      <stop offset="1" stop-color="#4650b8"/>
+    <linearGradient id="b" x1="0" y1="1" x2=".7" y2="0">
+      <stop stop-color="#31b5ff"/><stop offset=".52" stop-color="#267bff"/><stop offset="1" stop-color="#3222c6"/>
     </linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.13"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="c" x1=".3" y1="0" x2=".6" y2="1">
+      <stop stop-color="#7872ff"/><stop offset=".42" stop-color="#5344fa"/><stop offset="1" stop-color="#4a189f"/>
+    </linearGradient>
+    <linearGradient id="d" x1=".14" y1=".9" x2=".86" y2=".05">
+      <stop stop-color="#7941ff"/><stop offset=".46" stop-color="#af56ff"/><stop offset=".8" stop-color="#ff7ea9"/><stop offset="1" stop-color="#ffc679"/>
     </linearGradient>
   </defs>
-
-  <!-- app tile -->
-  <rect x="26" y="26" width="460" height="460" rx="104" fill="url(#tile)"/>
-  <rect x="26" y="26" width="460" height="460" rx="104" fill="url(#sheen)"/>
-  <rect x="26.5" y="26.5" width="459" height="459" rx="103.5" fill="none"
-        stroke="#3e3e44" stroke-opacity="0.9" stroke-width="1.5"/>
-
-  <!-- capacity ring, open at the top: the gap IS the reclaimed space -->
-  <circle cx="256" cy="256" r="132" fill="none" stroke="#2b2d37" stroke-width="30" stroke-linecap="round"/>
-  <circle cx="256" cy="256" r="132" fill="none" stroke="url(#ring)" stroke-width="30"
-          stroke-linecap="round" stroke-dasharray="605 829" transform="rotate(125 256 256)"/>
-
-  <!-- two arrows squeezing toward a center seam = compress, not download -->
-  <g stroke="#eceefb" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M256 150 V 216"/>
-    <path d="M218 182 L256 220 L294 182"/>
-    <path d="M256 362 V 296"/>
-    <path d="M218 330 L256 292 L294 330"/>
-  </g>
-  <rect x="182" y="244" width="148" height="24" rx="12" fill="#eceefb"/>
+  <path d="M13 117Q2 74 47 74H79Q117 74 128 116L206 400Q211 427 179 427H146Q104 427 93 387Z" fill="url(#a)"/>
+  <path d="M96 395Q114 425 130 379L200 170Q210 139 245 139H273Q303 139 310 163L228 390Q214 428 182 428H146Q107 428 96 395Z" fill="url(#b)"/>
+  <path d="M202 165Q217 137 245 139H274Q305 139 314 171L389 391Q398 428 364 428H330Q296 428 283 392L227 208Q214 164 202 165Z" fill="url(#c)"/>
+  <path d="M284 395Q304 431 320 379L395 115Q405 74 442 74H468Q512 74 499 118L417 388Q404 428 370 428H328Q298 428 284 395Z" fill="url(#d)"/>
 </svg>
