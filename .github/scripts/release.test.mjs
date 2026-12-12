@@ -22,6 +22,10 @@ test('stable and beta releases use distinct channels and the exact commit', asyn
   for (const meta of [stable, beta]) {
     assert.equal(await decide(meta, 'current', responses()), null);
     const args = releaseArgs(meta, 'example/repo', 'current', 'checksum');
+    const notes = args[args.indexOf('--notes') + 1];
+    assert.ok(notes.includes(`SHA-256 (${meta.filename})`));
+    assert.ok(notes.endsWith('    checksum'));
+    assert.equal(notes.includes('DiskWarden 2.0.0 正式版'), meta === stable);
     assert.equal(args[args.indexOf('--target') + 1], 'current');
     assert.equal(args.includes('--prerelease'), meta === beta);
     assert.equal(args.includes('--latest=false'), meta === beta);

@@ -56,9 +56,15 @@
 .an-side{background:var(--s1);border:1px solid var(--line);border-radius:12px;
          overflow:hidden;display:flex;flex-direction:column;min-height:340px}
 
-.an-tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line)}
-.an-tab{flex:1;padding:8px 10px;border:0;background:none;color:var(--dim);
-        font:inherit;font-size:12px;cursor:pointer;border-radius:7px 7px 0 0;
+/* Six tabs in a ~370px column: labels must not wrap, so they are short in the
+   catalogue and the padding is tight. The row scrolls sideways if a language
+   needs more room than that. */
+.an-tabs{display:flex;gap:2px;padding:8px 6px 0;border-bottom:1px solid var(--line);
+         overflow-x:auto;scrollbar-width:none}
+.an-tabs::-webkit-scrollbar{display:none}
+.an-tab{flex:1 0 auto;padding:8px 7px;border:0;background:none;color:var(--dim);
+        font:inherit;font-size:11.5px;cursor:pointer;border-radius:7px 7px 0 0;
+        white-space:nowrap;
         transition:background var(--dur-1) ease,color var(--dur-1) ease;
         border-bottom:2px solid transparent}
 .an-tab:hover{background:var(--s2);color:var(--ink)}
@@ -108,6 +114,76 @@
 .an-dup-keep{color:var(--ok);font-size:9.5px;letter-spacing:.03em;
              border:1px solid var(--ok-line);border-radius:4px;
              padding:1px 5px;flex:0 0 auto}
+
+/* ----------------------------------------------------------- row actions */
+
+/* Open-in-Explorer and copy-path on every row. Hidden until the row is
+   hovered or focused: sixty rows of icon pairs would out-shout the data. The
+   breadcrumb bar's pair is `always` on, since there is only one. */
+.row-acts{display:inline-flex;gap:2px;opacity:0;transition:opacity var(--dur-1) ease}
+.an-row:hover .row-acts,.an-dup-file:hover .row-acts,.row-acts.always,
+.row-acts:focus-within{opacity:1}
+.icon-btn{width:24px;height:24px;border:0;border-radius:6px;background:none;
+          color:var(--dim);cursor:pointer;display:grid;place-items:center;padding:0;
+          transition:background var(--dur-1) ease,color var(--dur-1) ease}
+.icon-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
+              stroke-linecap:round;stroke-linejoin:round}
+.icon-btn:hover{background:var(--s3);color:var(--ink)}
+.icon-btn.did{color:var(--ok)}
+.icon-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* Rows now have four columns: marker, text, actions, size. */
+.an-row{grid-template-columns:auto minmax(0,1fr) auto auto}
+.an-row-static{cursor:default}
+.an-dup-file{grid-template-columns:auto minmax(0,1fr) auto}
+
+.crumbs-bar{display:flex;align-items:flex-start;gap:8px;margin-bottom:12px}
+.crumbs-bar .crumbs{flex:1;margin-bottom:0}
+
+/* Inline badges on a row name. */
+.kind,.delta{font-size:9.5px;letter-spacing:.03em;border-radius:4px;padding:1px 5px;
+             margin-left:7px;vertical-align:1px;white-space:nowrap}
+.kind{color:var(--dim);background:var(--s3)}
+.delta.up{color:var(--down-fg);background:var(--warn-bg-soft)}
+.delta.down{color:var(--ok-text);background:var(--ok-bg-soft)}
+.an-row-size.delta{font-size:12px;padding:0;margin:0;background:none}
+.an-dot.up{background:var(--down-fg)}
+.an-dot.down{background:var(--ok)}
+.an-share-up::before{background:var(--down-fg)}
+.an-share-down::before{background:var(--ok)}
+
+/* Count / direction badge on a tab. */
+.an-tab{position:relative}
+.an-tab[data-badge]:not([data-badge=""])::after{content:attr(data-badge);
+  font-size:9.5px;color:var(--dim);background:var(--s3);border-radius:99px;
+  padding:1px 5px;margin-left:5px;vertical-align:1px}
+
+/* ------------------------------------------------------------- recent */
+
+.an-recent[hidden]{display:none}
+.an-recent{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.an-recent-l{font-size:11.5px;color:var(--dim2);flex:0 0 auto}
+.an-recent-chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font:inherit;font-size:11.5px;font-family:var(--mono);color:var(--dim);
+      background:var(--s1);border:1px solid var(--line);border-radius:99px;
+      padding:4px 11px;cursor:pointer;max-width:100%;overflow:hidden;
+      text-overflow:ellipsis;white-space:nowrap;
+      transition:background var(--dur-1) ease,color var(--dur-1) ease,border-color var(--dur-1) ease}
+.chip:hover:not(:disabled){background:var(--s3);color:var(--ink);border-color:var(--line2)}
+.chip:disabled{opacity:.5;cursor:default}
+
+/* ----------------------------------------------------------- vhdx inside */
+
+.inside-wait{display:flex;align-items:center;gap:9px;padding:10px 0}
+.inside-sum{font-size:12px;color:var(--dim2);margin-bottom:10px}
+.inside-list{max-height:330px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.inside-row{position:relative;display:flex;justify-content:space-between;gap:12px;
+            padding:7px 11px;font-size:11.5px;border-bottom:1px solid var(--line)}
+.inside-row:last-child{border-bottom:0}
+.inside-row::before{content:'';position:absolute;left:0;top:0;bottom:0;width:var(--w,0%);
+                    background:var(--accent);opacity:.11;border-radius:0 4px 4px 0}
+.inside-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--ink)}
+.inside-size{flex:0 0 auto;color:var(--dim)}
 
 /* ------------------------------------------------------------ trend chart */
 

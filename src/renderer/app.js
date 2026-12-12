@@ -52,6 +52,11 @@ function applyStaticI18n() {
     if (textNode) textNode.textContent = label;
     else el.appendChild(document.createTextNode(label));
   }
+  // Icon-only buttons carry their label as a tooltip.
+  for (const el of document.querySelectorAll('[data-i18n-title]')) {
+    el.title = t(el.dataset.i18nTitle);
+    el.setAttribute('aria-label', el.title);
+  }
 }
 
 function bytes(n) {
@@ -64,14 +69,15 @@ function bytes(n) {
 }
 
 const RISK_KEY = { safe: 'risk.safe', review: 'risk.review', danger: 'risk.danger' };
-const GROUP_KEY = { docker: 'group.docker', vhdx: 'group.vhdx', windows: 'group.windows' };
+const GROUP_KEY = { docker: 'group.docker', vhdx: 'group.vhdx', windows: 'group.windows', dev: 'group.dev' };
+const GROUP_ORDER = { docker: 0, vhdx: 1, windows: 2, dev: 3 };
 
 // ------------------------------------------------------------------ render --
 
 function visibleItems() {
   const all = state.scan?.items || [];
   if (state.view === 'docker') return all.filter((i) => i.group === 'docker' || i.group === 'vhdx');
-  if (state.view === 'windows') return all.filter((i) => i.group === 'windows');
+  if (['windows','dev'].includes(state.view)) return all.filter(i => i.group === state.view);
   return all;
 }
 
@@ -85,19 +91,26 @@ function renderCards() {
   const vhdxSlack = vhdx.reduce((a, b) => a + b.size, 0);
   const dockerSum = s.items.filter((i) => i.group === 'docker').reduce((a, b) => a + b.size, 0);
   const winSum = s.items.filter((i) => i.group === 'windows').reduce((a, b) => a + b.size, 0);
+  const devItems = s.items.filter((i) => i.group === 'dev');
+  const devSum = devItems.reduce((a, b) => a + b.size, 0);
 
   const cards = [];
-  if (vhdxFile > 0) {
+  if (vhdxFile > 0 && ['overview','docker'].includes(state.view)) {
     cards.push(`<div class="card hi"><div class="c-l">${esc(t('card.vhdx'))}</div>
       <div class="c-v mono">${bytes(vhdxFile)}</div>
       <div class="c-s">${esc(t('card.vhdx.sub', { size: bytes(vhdxSlack) }))}</div></div>`);
   }
-  cards.push(`<div class="card"><div class="c-l">${esc(t('card.docker'))}</div>
+  if (['overview','docker'].includes(state.view)) cards.push(`<div class="card"><div class="c-l">${esc(t('card.docker'))}</div>
     <div class="c-v mono">${bytes(dockerSum)}</div>
     <div class="c-s">${esc(s.docker.available ? t('card.docker.running', { n: s.docker.stats.running }) : t('card.docker.off'))}</div></div>`);
-  cards.push(`<div class="card"><div class="c-l">${esc(t('card.windows'))}</div>
+  if (['overview','windows'].includes(state.view)) cards.push(`<div class="card"><div class="c-l">${esc(t('card.windows'))}</div>
     <div class="c-v mono">${bytes(winSum)}</div>
     <div class="c-s">${esc(t('card.windows.sub'))}</div></div>`);
+  if (state.view === 'dev' || state.view === 'overview' && devSum > 0) {
+    cards.push(`<div class="card"><div class="c-l">${esc(t('card.dev'))}</div>
+      <div class="c-v mono">${bytes(devSum)}</div>
+      <div class="c-s">${esc(t('card.dev.sub', { n: devItems.length }))}</div></div>`);
+  }
   if (s.drive) {
     const pct = (s.drive.free / s.drive.total) * 100;
     let trendLine = esc(t('card.drive.sub', { total: bytes(s.drive.total), pct: pct.toFixed(0) }));
@@ -117,10 +130,7 @@ function renderCards() {
 function renderList() {
   const list = $('list');
   const items = visibleItems().slice().sort((a, b) => {
-    if (a.group !== b.group) {
-      const order = { docker: 0, vhdx: 1, windows: 2 };
-      return order[a.group] - order[b.group];
-    }
+    if (a.group !== b.group) return (GROUP_ORDER[a.group] ?? 9) - (GROUP_ORDER[b.group] ?? 9);
     return b.size - a.size;
   });
 
@@ -135,17 +145,68 @@ function renderList() {
     }
     const on = state.selected.has(it.id);
     const admin = it.needsAdmin ? `<span class="pill-admin">${esc(t('badge.admin'))}</span>` : '';
+    // A virtual disk whose distro answered the used-space probe can also be
+    // asked what is inside it. One that did not (stopped, not Docker's) cannot.
+    const inside = it.group === 'vhdx' && it.inside && it.usedSize != null
+      ? `<button class="btn small ghost row-btn" data-inside="${esc(it.id)}">${esc(t('vhdx.inside.btn'))}</button>`
+      : '';
     html += `
-      <div class="row ${on ? 'sel' : ''}" data-id="${it.id}">
+      <div class="row ${on ? 'sel' : ''}" data-id="${esc(it.id)}" role="checkbox" tabindex="0" aria-checked="${on}">
         <span class="chk-l"><span class="chk ${on ? 'on' : ''}"></span></span>
         <div><div class="r-name">${esc(itemName(it))}${admin}</div>
-             <div class="r-det">${esc(itemDetail(it))}</div></div>
+             <div class="r-det">${esc(itemDetail(it))}${inside}</div></div>
         <div class="r-size mono ta-r">${bytes(it.size)}</div>
         <div class="ta-c"><span class="tag ${it.risk}">${esc(t(RISK_KEY[it.risk] || it.risk))}</span></div>
       </div>`;
   }
   list.innerHTML = html;
   syncSelectionUi();
+}
+
+// ------------------------------------------------------------ vhdx inside --
+
+async function showVhdxInside(id) {
+  const item = (state.scan?.items || []).find((i) => i.id === id);
+  if (!item) return;
+  const title = itemName(item);
+  infoDialog({ title, bodyHtml: `<div class="inside-wait"><span class="spinner"></span> ${esc(t('vhdx.inside.loading'))}</div>` });
+  const r = await window.dw.vhdxInside(id);
+  if (!r.ok) {
+    infoDialog({ title, bodyHtml: `<div class="c-warn">${esc(r.errorKey ? t(r.errorKey) : t('vhdx.inside.failed', { msg: r.errorText || '' }))}</div>` });
+    return;
+  }
+  // Rows are sorted by size; the top one sets the bar scale. Paths are shown
+  // relative to the mount so "/mnt/docker-desktop-disk/data/docker/overlay2"
+  // reads as "data/docker/overlay2".
+  const max = r.rows[0]?.size || 1;
+  const rel = (p) => (r.mount === '/' ? p.slice(1) : p.slice(r.mount.length + 1)) || p;
+  const list = r.rows
+    .slice(0, 25)
+    .map((row) => `<div class="inside-row" style="--w:${(row.size / max) * 100}%">
+        <span class="inside-path mono">${esc(rel(row.path))}</span>
+        <span class="inside-size mono">${bytes(row.size)}</span>
+      </div>`)
+    .join('');
+  infoDialog({
+    title,
+    bodyHtml: `<div class="inside-sum">${esc(t('vhdx.inside.sum', { used: bytes(r.used || 0), mount: r.mount }))}</div><div class="inside-list">${list}</div>`,
+  });
+}
+
+/** A confirm dialog with only a Close button — for read-only reports. */
+function infoDialog({ title, bodyHtml }) {
+  $('cTitle').textContent = title;
+  $('cBody').innerHTML = bodyHtml;
+  $('cYes').textContent = t('btn.done');
+  $('cYes').className = 'btn';
+  $('cNo').hidden = true;
+  $('confirm').hidden = false;
+  $('cYes').focus();
+  $('cYes').onclick = () => {
+    $('confirm').hidden = true;
+    $('cNo').hidden = false;
+    $('cYes').onclick = null;
+  };
 }
 
 function esc(s) {
@@ -168,6 +229,8 @@ function syncSelectionUi() {
   $('selText').textContent = t('sel.count', { sel: chosen.length, total: items.length, size: bytes(total) });
 
   const all = $('chkAll');
+  all.setAttribute('aria-checked',chosen.length && chosen.length<items.length ? 'mixed' : String(chosen.length>0));
+  all.setAttribute('aria-label',t('list.item'));
   all.classList.toggle('on', chosen.length > 0 && chosen.length === items.length);
   all.classList.toggle('part', chosen.length > 0 && chosen.length < items.length);
 }
@@ -175,16 +238,13 @@ function syncSelectionUi() {
 function renderHead() {
   const s = state.scan;
   if (!s) return;
-  $('kpiTotal').textContent = bytes(s.totals.reclaimable);
-  const when = new Date(s.when).toLocaleTimeString(state.lang, { hour: '2-digit', minute: '2-digit' });
-  $('kpiSub').textContent = t('head.summary', {
-    n: s.items.length, safe: bytes(s.totals.safe), time: when,
-  });
+  const when = new Date(s.when).toLocaleTimeString(state.lang, {hour:'2-digit', minute:'2-digit'});
+  $('kpiSub').textContent = t('summary.last', {drive:s.drive?.letter || '—',time:when});
 
   if (s.drive) {
     const pct = (s.drive.free / s.drive.total) * 100;
     $('driveLetter').textContent = s.drive.letter;
-    $('drivePct').textContent = `${pct.toFixed(0)}%`;
+    $('drivePct').textContent = `${(100-pct).toFixed(0)}%`;
     $('driveFree').textContent = `${bytes(s.drive.free)} / ${bytes(s.drive.total)}`;
     const fill = $('driveFill');
     fill.style.width = `${Math.max(2, 100 - pct)}%`;
@@ -193,6 +253,8 @@ function renderHead() {
 }
 
 function renderAll() {
+  desktop.render();
+  aiView.render();
   renderHead();
   renderCards();
   renderList();
@@ -200,32 +262,48 @@ function renderAll() {
 
 // ------------------------------------------------------------------ events --
 
-$('nav').addEventListener('click', (e) => {
-  const b = e.target.closest('.nav-i');
-  if (!b) return;
-  document.querySelectorAll('.nav-i').forEach((n) => n.classList.toggle('on', n === b));
-  const v = b.dataset.view;
+function selectView(v) {
   state.view = v;
-
-  // overview/docker/windows are the same section with a different filter;
-  // settings and analyze have sections of their own. Anything without a
-  // matching section falls back to the overview list.
-  const own = { settings: 'view-settings', analyze: 'view-analyze' };
-  const target = own[v] || 'view-overview';
-  document.querySelectorAll('.view').forEach((sec) => {
-    sec.classList.toggle('on', sec.id === target);
+  state.selected.clear();
+  document.querySelectorAll('.nav-i').forEach(n => {
+    n.classList.toggle('on', n.dataset.view === v);
+    if (n.dataset.view === v) n.setAttribute('aria-current','page');
+    else n.removeAttribute('aria-current');
   });
-
-  if (target === 'view-overview') renderList();
+  const target = $('view-'+v) || $('view-overview');
+  document.querySelectorAll('.view').forEach(sec => sec.classList.toggle('on',sec === target));
+  document.querySelector('.main').scrollTop = 0;
+  desktop.expand(v !== 'overview');
+  if (target === $('view-overview')) renderAll();
+  if (v === 'history') { loadCleanHistory(); desktop.paintTrend(); }
+  if (v === 'ai') aiView.render();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-view],[data-goto]');
+  if (b) selectView(b.dataset.view || b.dataset.goto);
 });
 
 $('list').addEventListener('click', (e) => {
+  const inside = e.target.closest('[data-inside]');
+  if (inside) {
+    e.stopPropagation();
+    showVhdxInside(inside.dataset.inside);
+    return;
+  }
   const row = e.target.closest('.row');
   if (!row || state.busy) return;
   const id = row.dataset.id;
   if (state.selected.has(id)) state.selected.delete(id);
   else state.selected.add(id);
   renderList();
+});
+
+$('list').addEventListener('keydown',e=>{
+  if (!e.target.matches('.row') || !['Enter',' '].includes(e.key)) return;
+  e.preventDefault();
+  const id=e.target.dataset.id;
+  e.target.click();
+  $('list').querySelector('[data-id="'+CSS.escape(id)+'"]')?.focus();
 });
 
 $('chkAll').addEventListener('click', () => {
@@ -252,7 +330,7 @@ $('btnSelNone').addEventListener('click', () => {
   renderList();
 });
 
-$('btnRescan').addEventListener('click', () => doScan());
+$('btnRescan').addEventListener('click', () => desktop.rescan());
 $('btnClean').addEventListener('click', () => startClean());
 $('btnLogs').addEventListener('click', () => window.dw.openLogFolder());
 
@@ -266,13 +344,14 @@ async function doScan() {
     const res = await window.dw.scan();
     applyScan(res);
     hideBanner();
+    return !!res?.items;
   } catch (e) {
     // A scan that throws used to leave an empty screen with no explanation.
     showBanner(t('err.scanFailed', { msg: e.message || e }));
   } finally {
     state.busy = false;
     $('btnRescan').textContent = t('btn.rescan');
-    $('btnRescan').disabled = false;
+    $('btnRescan').disabled = aiView.running();
     syncSelectionUi();
   }
 }
@@ -295,6 +374,7 @@ function hideBanner() {
 function applyScan(res) {
   if (!res || !Array.isArray(res.items)) return;
   state.scan = res;
+  desktop.paintTrend();
   // Keep selections that still exist; new findings start UNCHECKED by design.
   const ids = new Set(res.items.map((i) => i.id));
   for (const id of [...state.selected]) if (!ids.has(id)) state.selected.delete(id);
@@ -314,13 +394,15 @@ function confirmDialog({ title, bodyHtml, yesLabel, danger = true }) {
       $('cNo').onclick = null;
       resolve(v);
     };
+    $('cNo').focus();
     $('cYes').onclick = () => done(true);
     $('cNo').onclick = () => done(false);
   });
 }
 
 async function startClean() {
-  const chosen = (state.scan?.items || []).filter((i) => state.selected.has(i.id));
+  if (state.busy) return;
+  const chosen = visibleItems().filter((i) => state.selected.has(i.id));
   if (!chosen.length) return;
 
   const vhdx = chosen.filter((i) => i.id.startsWith('vhdx:'));
@@ -412,6 +494,7 @@ async function startClean() {
     setProgress(1);
     $('pTitle').textContent = t('dlg.doneFreed', { size: bytes(freed) });
     state.selected.clear();
+    loadCleanHistory();
   } catch (e) {
     logLine(`✗ ${t('log.error', { msg: e.message })}`);
     $('pTitle').textContent = t('dlg.incomplete');
@@ -432,6 +515,8 @@ async function startClean() {
 // ----------------------------------------------------------------- progress --
 
 function showProgress(title) {
+  $('cleanDial').hidden = true;
+  $('pResult').hidden = true;
   $('pTitle').textContent = title;
   $('pLog').textContent = '';
   $('pClose').hidden = true;
@@ -508,7 +593,13 @@ window.dw.onProgress((p) => {
 });
 window.dw.onScanUpdate((res) => { if (!state.busy) applyScan(res); });
 window.dw.onNavigate((p) => {
+  if (p.action === 'open') selectView('overview');
+  if (p.action === 'rescan') { selectView('overview'); $('btnRescan').click(); }
+  if (p.action === 'ai') selectView('ai');
   if (p.action === 'quick-clean') {
+    selectView('overview');
+    desktop.expand(true);
+    $('reviewList').scrollIntoView();
     state.selected.clear();
     for (const i of state.scan?.items || []) if (i.risk === 'safe' && !i.needsAdmin) state.selected.add(i.id);
     renderList();
@@ -535,6 +626,8 @@ async function loadSettings() {
   if (th) th.value = s.theme || 'system';
   applyTheme(s.resolvedTheme || 'dark');
 
+  $('setMotion').checked = !!s.reduceMotion;
+  document.documentElement.dataset.motion = s.reduceMotion ? 'reduce' : 'auto';
   $('setAuto').checked = s.autoLaunch;
   $('setMin').checked = s.startMinimized;
   $('setNotif').checked = s.notificationsEnabled;
@@ -547,10 +640,95 @@ async function loadSettings() {
     $('setSched').checked = !!sched.enabled;
   } catch { /* schtasks unavailable; leave unchecked */ }
 
+  $('setUpdates').checked = s.checkUpdates !== false;
+
   applyStaticI18n();
   // The "system default" label is itself translated, so refresh it in place.
   if (sel && sel.options.length) sel.options[0].textContent = t('set.lang.system');
+
+  loadCleanHistory();
+  window.dw.updateStatus().then((u) => { if (u) paintUpdate(u); }).catch(() => {});
 }
+
+// ------------------------------------------------------------- clean log --
+
+const SOURCE_KEY = {
+  ai: 'hist.src.ai', manual: 'hist.src.manual', auto: 'hist.src.auto', compact: 'hist.src.compact',
+  analyze: 'hist.src.analyze', projects: 'hist.src.projects',
+};
+
+async function loadCleanHistory() {
+  let h;
+  try {
+    h = await window.dw.cleanHistory();
+  } catch {
+    return;
+  }
+  const box = $('cleanLog');
+  $('emptyHistory').hidden = !!h?.runs;
+  if (!h || !h.runs) {
+    box.hidden = true;
+    $('histSum').textContent = t('summary.empty');
+    $('histList').replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  $('histTotal').textContent = t('hist.total', { size: bytes(h.total), n: h.runs });
+  $('histSum').textContent = t('hist.sum30', { size: bytes(h.freed30), n: h.runs30 });
+  $('histList').innerHTML = h.last
+    .map((c) => {
+      const when = new Date(c.at).toLocaleString(state.lang, { dateStyle: 'medium', timeStyle: 'short' });
+      return `<div class="cleanlog-row">
+        <span class="cleanlog-when">${esc(when)}</span>
+        <span class="cleanlog-src">${esc(t(SOURCE_KEY[c.source] || 'hist.src.manual'))}${c.items ? ` · ${esc(t('hist.items', { n: c.items }))}` : ''}</span>
+        <span class="cleanlog-size mono">${bytes(c.freed)}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+// --------------------------------------------------------------- updates --
+
+function paintUpdate(u) {
+  const active=['downloading','waiting','verifying','restarting'].includes(u.phase);
+  const vars={v:u.current,latest:u.latest};
+  let message=t(u.error?'set.version.err':u.newer?'set.version.newer':
+    u.phase==='idle'?'update.idle':'set.version.latest',vars);
+  if (active || u.phase==='failed') message=t('update.'+u.phase,{v:u.latest,n:u.percent});
+  $('setVersionText').textContent=message;
+  $('btnCheckUpdate').disabled=active;
+  $('updateBar').hidden=!u.newer;
+  $('updateMessage').textContent=message;
+  $('updateProgress').hidden=!active;
+  $('updateProgress').value=u.percent || 0;
+  $('updatePill').hidden=!u.newer;
+  $('updatePill').textContent=active?message:t('update.pill',{v:u.latest})+
+    (u.canInstall?' · '+t('update.action'):'');
+  $('updatePill').onclick=()=>{
+    if (u.canInstall && !active) $('updateNow').click();
+    else $('updateBar').scrollIntoView({block:'start'});
+  };
+  $('releaseNotes').onclick=()=>window.dw.openUrl(u.url);
+  $('updateNow').hidden=!u.canInstall || active;
+  $('updateNow').textContent=t(u.phase==='failed'?'update.retry':'update.action');
+  $('updateNow').onclick=async ()=>{
+    $('updateNow').disabled=true;
+    try { paintUpdate(await window.dw.installUpdate(u.latest)); }
+    catch { paintUpdate({...u,phase:'failed'}); }
+    finally { $('updateNow').disabled=false; }
+  };
+}
+
+$('btnCheckUpdate').addEventListener('click', async () => {
+  $('btnCheckUpdate').disabled = true;
+  $('setVersionText').textContent = t('set.version.checking');
+  try { paintUpdate(await window.dw.checkUpdate()); }
+  catch {
+    $('btnCheckUpdate').disabled=false;
+    $('setVersionText').textContent=t('set.version.err',{v:'—'});
+  }
+});
+window.dw.onUpdateAvailable?.(paintUpdate);
 
 const bindToggle = (id, key) =>
   $(id).addEventListener('change', (e) => window.dw.setSettings({ [key]: e.target.checked }));
@@ -594,11 +772,14 @@ $('setLang').addEventListener('change', async (e) => {
   // renderAll(), so it would otherwise keep the previous language's text.
   window.DWAnalyze?.paintTrend();
   window.DWAnalyze?.repaint();
+  loadCleanHistory();
+  window.dw.updateStatus().then((u) => { if (u) paintUpdate(u); }).catch(() => {});
 });
 
 bindToggle('setAuto', 'autoLaunch');
 bindToggle('setMin', 'startMinimized');
 bindToggle('setNotif', 'notificationsEnabled');
+bindToggle('setUpdates', 'checkUpdates');
 bindNum('setInterval', 'sampleMinutes');
 bindNum('setCache', 'notifyBuildCacheGB');
 bindNum('setFree', 'notifyFreePercent');
@@ -627,13 +808,17 @@ $('setSched').addEventListener('change', async (e) => {
   // setLive is exposed so the UI verifier can assert what a finished run
   // leaves on screen, which is where the "looks hung after it finished" bug
   // lived.
-  window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog, setLive };
+  window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog, setLive, lang: () => state.lang };
 
+  desktop.wire();
+  aiView.wire();
   await loadSettings();
   $('btnRescan').textContent = t('btn.rescan');
   $('kpiSub').textContent = t('head.hint.initial');
   syncSelectionUi();
 
   window.DWAnalyze?.wire();
-  doScan().then(() => window.DWAnalyze?.paintTrend());
+  selectView('overview');
+  aiView.scan();
+  doScan();
 })();

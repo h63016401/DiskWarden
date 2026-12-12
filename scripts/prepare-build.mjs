@@ -34,6 +34,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // cause. Say so here instead.
 {
   const electronExe = join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
+  // Electron 43 fetches its runtime on first use, after npm ci.
+  const installElectron = join(root, 'node_modules', 'electron', 'install.js');
+  if (!existsSync(electronExe) && existsSync(installElectron)) {
+    execFileSync(process.execPath, [installElectron], { stdio: 'inherit' });
+  }
   const sharpOk = existsSync(join(root, 'node_modules', 'sharp', 'build', 'Release')) ||
     existsSync(join(root, 'node_modules', '@img'));
 
@@ -72,8 +77,9 @@ if (existsSync(join(destDir, 'rcedit-x64.exe'))) {
 }
 
 if (!existsSync(sevenZip)) {
-  console.error(`7za.exe not found at ${sevenZip} — run npm install first.`);
-  process.exit(1);
+  // Current electron-builder no longer installs the legacy 7zip-bin module.
+  console.log('Using electron-builder’s built-in tools.');
+  process.exit(0);
 }
 
 function download(url, to, redirects = 0) {

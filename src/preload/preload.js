@@ -6,6 +6,21 @@ const { contextBridge, ipcRenderer } = require('electron');
 // actually calls; every extra entry is attack surface for no benefit.
 contextBridge.exposeInMainWorld('dw', {
   scan: () => ipcRenderer.invoke('scan'),
+  onScanStage: cb => {
+    const h=(_,stage)=>cb(stage);
+    ipcRenderer.on('scan:stage',h);
+    return ()=>ipcRenderer.removeListener('scan:stage',h);
+  },
+  aiScan: () => ipcRenderer.invoke('ai:scan'),
+  aiCancel: () => ipcRenderer.invoke('ai:cancel'),
+  aiClean: (batch, ids) => ipcRenderer.invoke('ai:clean', batch, ids),
+  aiCompare: (batch) => ipcRenderer.invoke('ai:compare', batch),
+  aiConfig: (op, group, value) => ipcRenderer.invoke('ai:config', op, group, value),
+  onAIProgress: (cb) => {
+    const h = (_, msg) => cb(msg);
+    ipcRenderer.on('ai:progress', h);
+    return () => ipcRenderer.removeListener('ai:progress', h);
+  },
   clean: (ids) => ipcRenderer.invoke('clean', ids),
   compact: (ids) => ipcRenderer.invoke('compact', ids),
   restartRisk: () => ipcRenderer.invoke('restart-risk'),
@@ -16,14 +31,30 @@ contextBridge.exposeInMainWorld('dw', {
 
   // Disk analysis
   analyzeStart: (root, depth) => ipcRenderer.invoke('analyze:start', { root, depth }),
+  analyzeSubtree: (path, depth) => ipcRenderer.invoke('analyze:subtree', { path, depth }),
   analyzeCancel: () => ipcRenderer.invoke('analyze:cancel'),
   analyzeDrives: () => ipcRenderer.invoke('analyze:drives'),
   pickFolder: () => ipcRenderer.invoke('analyze:pickFolder'),
   findDuplicates: () => ipcRenderer.invoke('analyze:duplicates'),
   trashFiles: (paths) => ipcRenderer.invoke('analyze:trash', paths),
+  removeProjects: (paths) => ipcRenderer.invoke('analyze:removeProjects', paths),
+  revealPath: (p) => ipcRenderer.invoke('shell:reveal', p),
+  copyText: (s) => ipcRenderer.invoke('clipboard:copy', s),
+  openUrl: (url) => ipcRenderer.invoke('shell:openUrl', url),
+  vhdxInside: (id) => ipcRenderer.invoke('vhdx:inside', id),
   historySeries: () => ipcRenderer.invoke('history:series'),
+  cleanHistory: () => ipcRenderer.invoke('history:cleans'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: version => ipcRenderer.invoke('update:install', version),
+  updateStatus: () => ipcRenderer.invoke('update:status'),
   getSchedule: () => ipcRenderer.invoke('schedule:get'),
   setSchedule: (on) => ipcRenderer.invoke('schedule:set', on),
+
+  onUpdateAvailable: (cb) => {
+    const h = (_e, info) => cb(info);
+    ipcRenderer.on('update-available', h);
+    return () => ipcRenderer.removeListener('update-available', h);
+  },
 
   onAnalyzeProgress: (cb) => {
     const h = (_e, p) => cb(p);

@@ -14,6 +14,9 @@
 
 const { spawn, spawnSync } = require('child_process');
 const path = require('path');
+const os = require('node:os');
+const fs = require('node:fs');
+const net = require('node:net');
 
 const [, , portArg, script, ...rest] = process.argv;
 if (!portArg || !script) {
@@ -26,14 +29,13 @@ const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.e
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Kill any instance already holding the single-instance lock, or ours never
- *  gets a window and the checks fail for the wrong reason. */
-function killExisting() {
-  spawnSync(
-    'powershell.exe',
-    ['-NoProfile', '-Command', 'Get-Process DiskWarden,electron -EA SilentlyContinue | Stop-Process -Force'],
-    { stdio: 'ignore' }
-  );
+// Never attach to an existing CDP session, or stop another Electron app.
+function checkPort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(PORT, '127.0.0.1', () => server.close(resolve));
+  });
 }
 
 async function waitForCdp(timeoutMs = 60000) {
@@ -50,13 +52,46 @@ async function waitForCdp(timeoutMs = 60000) {
 }
 
 (async () => {
-  killExisting();
-  await sleep(1500);
+  await checkPort();
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-verify-'));
+  if (path.basename(script)==='verify-analyze.mjs') {
+    const at=Date.now()-86400000;
+    fs.writeFileSync(path.join(profile,'history.json'),JSON.stringify([{at,free:1024},{at:at+3600000,free:2048}]));
+  }
+  if (path.basename(script)==='verify-desktop.mjs') {
+    const fixture=path.join(profile,'fixture');
+    for (const [file,content] of Object.entries({
+      'roaming/Cursor/GPUCache/data_0':'test cache',
+      'roaming/Cursor/GPUCache/keep.md':'important',
+      'roaming/Cursor/logs/example.log':'review',
+      'roaming/Windsurf/Code Cache/js/index':'test index',
+      '.codex/sessions/example.jsonl':'protected',
+      '.lmstudio/models/demo-a/example.gguf':'same weights',
+      '.lmstudio/models/demo-b/example.gguf':'same weights',
+      'demo/playwright-report/screenshots/sample.png':'test',
+      'demo/temp_debug.py':'script',
+    })) {
+      const p=path.join(fixture,file);
+      fs.mkdirSync(path.dirname(p),{recursive:true});
+      fs.writeFileSync(p,content);
+    }
+    fs.writeFileSync(path.join(profile,'settings.json'),JSON.stringify({
+      language:'zh-TW',theme:'dark',ai:{projects:[path.join(fixture,'demo')]},
+    }));
+    fs.writeFileSync(path.join(profile,'history.json'),JSON.stringify(
+      Array.from({length:28},(_,i)=>({at:Date.now()-(28-i)*86400000,
+        free:Math.floor((135+i*1.8+10*Math.sin(i/3)+i%3*4)*2**30),sources:{dev:450,windows:0,docker:0}}))));
+  }
+  const env = { ...process.env, DW_TEST_PROFILE: profile, DW_CDP_PORT: String(PORT) };
+  if (path.basename(script)==='verify-desktop.mjs') env.DW_TEST_TRAY='1';
+  delete env.ELECTRON_RUN_AS_NODE;
 
   // detached + ignored stdio: the child owns its own lifetime and this process
   // is never blocked waiting for a window to close.
-  const child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
+  const entry=rest.includes('--built')?path.join(ROOT,'dist','win-unpacked','resources','app.asar'):'.';
+  const child = spawn(ELECTRON, [entry, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], {
     cwd: ROOT,
+    env,
     detached: true,
     stdio: 'ignore',
     windowsHide: false,
@@ -68,7 +103,10 @@ async function waitForCdp(timeoutMs = 60000) {
     try {
       process.kill(child.pid);
     } catch { /* already gone */ }
-    killExisting();
+    if (path.dirname(profile) === os.tmpdir() && path.basename(profile).startsWith('dw-verify-')) {
+      try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); }
+      catch (err) { console.warn('Test profile still in use:', err.message); }
+    }
   };
   process.on('SIGINT', () => { teardown(); process.exit(130); });
 
@@ -83,7 +121,7 @@ async function waitForCdp(timeoutMs = 60000) {
     const r = spawnSync(runner, [path.join(ROOT, script), ...rest], {
       cwd: ROOT,
       stdio: 'inherit',
-      env: { ...process.env, DW_CDP_PORT: String(PORT) },
+      env,
     });
     code = r.status ?? 1;
   } finally {

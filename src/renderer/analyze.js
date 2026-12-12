@@ -1,5 +1,6 @@
 'use strict';
-// Analyze view: sunburst, large files, duplicates, trend chart.
+// Analyze view: sunburst, large files, file types, project junk, changes,
+// duplicates, trend chart.
 //
 // Kept out of app.js because that file is already the whole cleaner UI; the
 // two share only the helpers hung on window.DW by app.js.
@@ -12,9 +13,13 @@
     focus: null,       // node currently at the centre of the chart
     trail: [],         // ancestors of focus, for the breadcrumb
     largest: [],
+    extensions: [],    // {ext, kind, size, count} largest first
+    projects: [],      // regenerable project dirs {path, project, kind, size, files, mtime}
+    diff: null,        // {total, changes, deltaByPath, prevAt} vs. the previous run
     dupes: [],
     lastStats: null,   // kept so a language switch can redraw the summary line
     picked: new Set(), // file paths ticked for the recycle bin
+    pickedProj: new Set(), // project dirs ticked for removal
     running: false,
     tab: 'folders',
   };
@@ -38,14 +43,57 @@
     return s.length <= keep ? s : '…' + s.slice(-keep);
   };
 
+  // Signed size for the changes list: "+1.2 GB" / "−340 MB".
+  const signed = (n) => (n < 0 ? '−' : '+') + bytes(Math.abs(n));
+
+  // ------------------------------------------------------- row actions --
+
+  // Two icon buttons every path row gets: open in Explorer, copy the path.
+  // Rendered inline (not a context menu) so they are discoverable; shown on
+  // hover by CSS so a list of sixty rows is not sixty pairs of icons.
+  const ICON_REVEAL = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>';
+  const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>';
+  const rowActs = (p) =>
+    `<span class="row-acts">
+       <button class="icon-btn" data-act="reveal" data-p="${esc(p)}" title="${esc(t('an.reveal'))}">${ICON_REVEAL}</button>
+       <button class="icon-btn" data-act="copy" data-p="${esc(p)}" title="${esc(t('an.copyPath'))}">${ICON_COPY}</button>
+     </span>`;
+
+  /** Returns true when the click was on an action button and has been handled,
+   *  so the row's own click (drill, tick) must not also fire. */
+  function handleRowAct(e) {
+    const b = e.target.closest('.icon-btn[data-act]');
+    if (!b) return false;
+    e.stopPropagation();
+    const p = b.dataset.p;
+    if (b.dataset.act === 'reveal') window.dw.revealPath(p);
+    else if (b.dataset.act === 'copy') {
+      window.dw.copyText(p);
+      flash(b);
+    }
+    return true;
+  }
+
+  // Brief confirmation on the copy button: the clipboard gives no feedback.
+  function flash(el) {
+    el.classList.add('did');
+    setTimeout(() => el.classList.remove('did'), 900);
+  }
+
   // ------------------------------------------------------------- chart --
 
+  let useTree = false;
   function paintChart() {
     const wrap = $('sunWrap');
     if (!A.focus) return;
 
     wrap.querySelector('.sun-svg')?.remove();
-    const svg = window.Sunburst.renderSunburst(A.focus, {
+    $('chartPicker').hidden=false;
+    $('mapTree').classList.toggle('active',useTree);
+    $('mapRing').classList.toggle('active',!useTree);
+    $('sunCenter').hidden=useTree;
+    wrap.classList.remove('hovering');
+    const svg = useTree ? window.Sunburst.renderTree(A.focus,t('map.other'),bytes) : window.Sunburst.renderSunburst(A.focus, {
       size: 344,
       rings: 3,
       fmt: bytes,
@@ -78,7 +126,7 @@
       const node = findNode(A.tree, seg.dataset.path);
       // Drilling into a leaf would show an empty ring — ignore the click so
       // the chart never goes blank under the pointer.
-      if (node && node.children && node.children.length) focusNode(node);
+      if (canDrill(node)) focusNode(node);
     });
 
     paintCrumbs();
@@ -109,11 +157,45 @@
     return out;
   }
 
-  function focusNode(node) {
+  /** A folder worth drilling into: it has children, loaded or not. */
+  const canDrill = (node) => !!(node && (node.more || (node.children && node.children.length)));
+
+  // The renderer holds only the top few levels of the tree. A node marked
+  // `more` has children the main process kept but has not sent; the chart
+  // draws RINGS levels below the focus, so before focusing make sure that many
+  // levels are actually here, and fetch them if not. One IPC round-trip
+  // against an in-memory tree: no re-walk, no visible delay.
+  const RINGS = 3;
+
+  function incomplete(node, levels) {
+    if (!node || levels <= 0) return false;
+    if (node.more) return true;
+    return (node.children || []).some((c) => incomplete(c, levels - 1));
+  }
+
+  async function loadInto(node) {
+    const r = await window.dw.analyzeSubtree(node.path, RINGS + 1);
+    if (!r?.ok || !r.node) return;
+    node.children = r.node.children || [];
+    node.more = false;
+  }
+
+  function applyFocus(node) {
     A.focus = node;
     A.trail = trailTo(node);
     paintChart();
     paintFolders();
+  }
+
+  // Synchronous when the levels are already here, so a click repaints in the
+  // same tick as before; only a node that needs fetching goes through a
+  // promise.
+  function focusNode(node) {
+    if (incomplete(node, RINGS)) {
+      loadInto(node).then(() => applyFocus(node));
+      return;
+    }
+    applyFocus(node);
   }
 
   function paintCrumbs() {
@@ -146,22 +228,31 @@
       return;
     }
     const max = kids[0].size || 1;
+    const deltas = A.diff?.deltaByPath || null;
     list.innerHTML = kids
       .map((c, i) => {
         const pct = ((c.size / (A.focus.size || 1)) * 100).toFixed(1);
+        // Growth since the previous analysis, where known (top two levels).
+        // Under 1 MB is noise from logs and caches, not a change worth a badge.
+        const d = deltas && Object.prototype.hasOwnProperty.call(deltas, c.path) ? deltas[c.path] : null;
+        const badge = d !== null && Math.abs(d) >= 1048576
+          ? `<span class="delta ${d > 0 ? 'up' : 'down'}">${esc(signed(d))}</span>`
+          : '';
         return `<div class="an-row an-share stagger" style="--i:${Math.min(i, 14)};--w:${(c.size / max) * 100}%" data-path="${esc(c.path)}">
           <span class="an-dot" style="background:${window.Sunburst.segColor(0, i, false)}"></span>
-          <div><div class="an-row-name">${esc(c.name)}</div>
+          <div><div class="an-row-name">${esc(c.name)}${badge}</div>
                <div class="an-row-sub">${pct}% · ${t('an.filesN', { n: c.files })}</div></div>
+          ${rowActs(c.path)}
           <span class="an-row-size">${bytes(c.size)}</span>
         </div>`;
       })
       .join('');
 
     list.querySelectorAll('.an-row').forEach((row) => {
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (e) => {
+        if (handleRowAct(e)) return;
         const n = findNode(A.tree, row.dataset.path);
-        if (n && n.children && n.children.length) focusNode(n);
+        if (canDrill(n)) focusNode(n);
       });
     });
   }
@@ -178,21 +269,189 @@
       .map((f, i) => {
         const on = A.picked.has(f.path);
         return `<div class="an-row an-share stagger" style="--i:${Math.min(i, 14)};--w:${(f.size / max) * 100}%" data-path="${esc(f.path)}" title="${esc(f.path)}">
-          <span class="chk ${on ? 'on' : ''}"></span>
+            ${f.protected ? desktop.glyph('lock-keyhole') : `<span class="chk ${on ? 'on' : ''}"></span>`}
           <div><div class="an-row-name">${esc(baseName(f.path))}</div>
                <div class="an-row-sub">${esc(tailPath(f.path, 46))}</div></div>
+          ${rowActs(f.path)}
           <span class="an-row-size">${bytes(f.size)}</span>
         </div>`;
       })
       .join('');
 
     list.querySelectorAll('.an-row').forEach((row) => {
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (e) => {
+        if (handleRowAct(e)) return;
         const p = row.dataset.path;
-        if (A.picked.has(p)) A.picked.delete(p);
+          if (!row.querySelector('.chk')) return;
+          if (A.picked.has(p)) A.picked.delete(p);
         else A.picked.add(p);
         row.querySelector('.chk').classList.toggle('on', A.picked.has(p));
         syncPicked();
+      });
+    });
+  }
+
+  // File types: which kinds of files the bytes are. Read-only — there is no
+  // sensible "delete all .mp4" action, so this pane only informs.
+  function paintTypes() {
+    const list = $('anTypes');
+    if (!A.extensions.length) {
+      list.innerHTML = `<div class="empty">${esc(t('an.noFiles'))}</div>`;
+      return;
+    }
+    const total = A.lastStats?.bytes || A.tree?.size || 1;
+    const max = A.extensions[0].size || 1;
+    list.innerHTML = A.extensions
+      .map((x, i) => {
+        const name = x.ext === null
+          ? t('an.type.rest', { n: x.kinds })
+          : x.ext === '' ? t('an.type.none') : x.ext;
+        const kind = x.ext === null ? '' : t(`an.kind.${x.kind}`);
+        const pct = ((x.size / total) * 100).toFixed(1);
+        return `<div class="an-row an-share an-row-static stagger" style="--i:${Math.min(i, 14)};--w:${(x.size / max) * 100}%">
+          <span class="an-dot" style="background:${window.Sunburst.segColor(0, i, false)}"></span>
+          <div><div class="an-row-name">${esc(name)}${kind ? `<span class="kind">${esc(kind)}</span>` : ''}</div>
+               <div class="an-row-sub">${pct}% · ${t('an.filesN', { n: x.count.toLocaleString() })}</div></div>
+          <span class="an-row-size">${bytes(x.size)}</span>
+        </div>`;
+      })
+      .join('');
+  }
+
+  // Project junk: node_modules and friends, outermost only, biggest first.
+  // Each row names the PROJECT (the folder that owns the junk) because that is
+  // what the user recognises; the junk folder's own name is in the sub line.
+  function ageText(mtime) {
+    if (!mtime) return '';
+    const days = Math.floor((Date.now() - mtime) / 86400000);
+    if (days < 1) return t('an.proj.today');
+    if (days < 60) return t('an.proj.days', { n: days });
+    return t('an.proj.months', { n: Math.round(days / 30) });
+  }
+
+  function paintProjects() {
+    const list = $('anProjects');
+    const stat = $('anProjStat');
+    if (!A.projects.length) {
+      list.innerHTML = `<div class="empty">${esc(t('an.proj.none'))}</div>`;
+      stat.textContent = '';
+      syncProj();
+      return;
+    }
+    const total = A.projects.reduce((a, b) => a + b.size, 0);
+    stat.textContent = t('an.proj.stat', { n: A.projects.length, size: bytes(total) });
+    const max = A.projects[0].size || 1;
+    list.innerHTML = A.projects
+      .slice(0, 150)
+      .map((p, i) => {
+        const on = A.pickedProj.has(p.path);
+        const age = ageText(p.mtime);
+        return `<div class="an-row an-share stagger" style="--i:${Math.min(i, 14)};--w:${(p.size / max) * 100}%" data-path="${esc(p.path)}" title="${esc(p.path)}">
+            ${p.protected ? desktop.glyph('lock-keyhole') : `<span class="chk ${on ? 'on' : ''}"></span>`}
+          <div><div class="an-row-name">${esc(baseName(p.project))}<span class="kind">${esc(t(`an.kind.${p.kind}`))}</span></div>
+               <div class="an-row-sub">${esc(baseName(p.path))} · ${esc(tailPath(p.project, 40))}${age ? ` · ${esc(age)}` : ''}</div></div>
+          ${rowActs(p.path)}
+          <span class="an-row-size">${bytes(p.size)}</span>
+        </div>`;
+      })
+      .join('');
+
+    list.querySelectorAll('.an-row').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if (handleRowAct(e)) return;
+        const p = row.dataset.path;
+          if (!row.querySelector('.chk')) return;
+          if (A.pickedProj.has(p)) A.pickedProj.delete(p);
+        else A.pickedProj.add(p);
+        row.querySelector('.chk').classList.toggle('on', A.pickedProj.has(p));
+        syncProj();
+      });
+    });
+    syncProj();
+  }
+
+  function syncProj() {
+    const n = A.pickedProj.size;
+    const btn = $('btnProjRemove');
+    btn.disabled = n === 0;
+    let total = 0;
+    A.projects.forEach((p) => { if (A.pickedProj.has(p.path)) total += p.size; });
+    btn.textContent = n ? t('an.proj.removeN', { n, size: bytes(total) }) : t('an.proj.remove');
+  }
+
+  async function removeProjects() {
+    const paths = [...A.pickedProj];
+    if (!paths.length) return;
+    const total = A.projects.filter((p) => paths.includes(p.path)).reduce((a, b) => a + b.size, 0);
+    const ok = await window.DW.confirmDialog({
+      title: t('an.proj.confirmTitle', { n: paths.length, size: bytes(total) }),
+      bodyHtml:
+        `<div class="c-warn"><b>${esc(t('an.proj.confirmWarn'))}</b><br>${esc(t('an.proj.confirmBody'))}</div>` +
+        `<ul>${paths.slice(0, 12).map((p) => `<li>${esc(p)}</li>`).join('')}${paths.length > 12 ? `<li>… ${paths.length - 12}</li>` : ''}</ul>`,
+      yesLabel: t('an.proj.confirmYes'),
+      danger: true,
+    });
+    if (!ok) return;
+
+    $('btnProjRemove').disabled = true;
+    $('anProjStat').textContent = t('an.proj.removing');
+    const r = await window.dw.removeProjects(paths);
+    const failed = (r.results || []).filter((x) => !x.ok).length;
+    const gone = new Set((r.results || []).filter((x) => x.ok).map((x) => x.path));
+    A.projects = A.projects.filter((p) => !gone.has(p.path));
+    A.pickedProj.clear();
+    window.DW.showBanner(
+      failed
+        ? t('an.proj.donePartial', { n: gone.size, size: bytes(r.freed || 0), failed })
+        : t('an.proj.done', { n: gone.size, size: bytes(r.freed || 0) }),
+      failed ? 'warn' : 'ok'
+    );
+    paintProjects();
+  }
+
+  // Changes since the previous analysis of the same root.
+  function paintChanges() {
+    const list = $('anChanges');
+    const stat = $('anChangeStat');
+    if (!A.diff) {
+      stat.textContent = '';
+      list.innerHTML = `<div class="empty">${esc(t('an.chg.first'))}</div>`;
+      return;
+    }
+    const when = new Date(A.diff.prevAt).toLocaleString(window.DW.lang(), { dateStyle: 'medium', timeStyle: 'short' });
+    const tot = A.diff.total;
+    stat.innerHTML = `${esc(t('an.chg.since', { when }))} <span class="delta ${tot > 0 ? 'up' : tot < 0 ? 'down' : ''}">${esc(signed(tot))}</span>`;
+    const rows = (A.diff.changes || []).filter((c) => Math.abs(c.delta) >= 1048576);
+    if (!rows.length) {
+      list.innerHTML = `<div class="empty">${esc(t('an.chg.none'))}</div>`;
+      return;
+    }
+    const max = Math.abs(rows[0].delta) || 1;
+    list.innerHTML = rows
+      .map((c, i) => {
+        const dir = c.delta > 0 ? 'up' : 'down';
+        const sub = c.status === 'new' ? t('an.chg.new')
+          : c.status === 'gone' ? t('an.chg.gone')
+            : t('an.chg.was', { from: bytes(c.prevSize), to: bytes(c.size) });
+        return `<div class="an-row an-share an-share-${dir} stagger" style="--i:${Math.min(i, 14)};--w:${(Math.abs(c.delta) / max) * 100}%" data-path="${esc(c.path)}" title="${esc(c.path)}">
+          <span class="an-dot ${dir}"></span>
+          <div><div class="an-row-name">${esc(c.name)}</div>
+               <div class="an-row-sub">${esc(tailPath(c.path, 44))} · ${esc(sub)}</div></div>
+          ${c.status === 'gone' ? '' : rowActs(c.path)}
+          <span class="an-row-size delta ${dir}">${esc(signed(c.delta))}</span>
+        </div>`;
+      })
+      .join('');
+
+    list.querySelectorAll('.an-row').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if (handleRowAct(e)) return;
+        // Jump the chart to the folder, when it is still in the tree.
+        const n = findNode(A.tree, row.dataset.path);
+        if (canDrill(n)) {
+          focusNode(n);
+          switchTab('folders');
+        }
       });
     });
   }
@@ -211,9 +470,9 @@
         const files = g.paths
           .map((p, i) => {
             const on = A.picked.has(p);
-            return i === 0
-              ? `<div class="an-dup-file" title="${esc(p)}"><span class="an-dup-keep">${esc(t('an.keep'))}</span><span class="an-dup-path">${esc(tailPath(p))}</span></div>`
-              : `<div class="an-dup-file" data-path="${esc(p)}" title="${esc(p)}"><span class="chk ${on ? 'on' : ''}"></span><span class="an-dup-path">${esc(tailPath(p))}</span></div>`;
+              return i === 0 || g.protected?.includes(p)
+              ? `<div class="an-dup-file" title="${esc(p)}"><span class="an-dup-keep">${esc(t('an.keep'))}</span><span class="an-dup-path">${esc(tailPath(p))}</span>${rowActs(p)}</div>`
+              : `<div class="an-dup-file" data-path="${esc(p)}" title="${esc(p)}"><span class="chk ${on ? 'on' : ''}"></span><span class="an-dup-path">${esc(tailPath(p))}</span>${rowActs(p)}</div>`;
           })
           .join('');
         return `<div class="an-dup-group stagger" style="--i:${Math.min(gi, 14)}">
@@ -223,9 +482,11 @@
       })
       .join('');
 
-    list.querySelectorAll('.an-dup-file[data-path]').forEach((row) => {
-      row.addEventListener('click', () => {
+    list.querySelectorAll('.an-dup-file').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if (handleRowAct(e)) return;
         const p = row.dataset.path;
+        if (!p) return; // the KEEP row
         if (A.picked.has(p)) A.picked.delete(p);
         else A.picked.add(p);
         row.querySelector('.chk').classList.toggle('on', A.picked.has(p));
@@ -246,6 +507,25 @@
     $('anSelText').textContent = t('an.picked', { n, size: bytes(total) });
   }
 
+  // ------------------------------------------------------------ recent --
+
+  // Folders analysed before, one click away. The native picker is the slow
+  // part of re-analysing the same project every week.
+  function paintRecent(roots) {
+    const box = $('anRecent');
+    const chips = $('anRecentChips');
+    const list = Array.isArray(roots) ? roots : [];
+    box.hidden = list.length === 0;
+    chips.innerHTML = list
+      .map((r) => `<button class="chip" data-root="${esc(r)}" title="${esc(r)}">${esc(r.length > 44 ? '…' + r.slice(-42) : r)}</button>`)
+      .join('');
+    chips.querySelectorAll('.chip').forEach((c) => {
+      c.addEventListener('click', () => {
+        if (!A.running) runScan(c.dataset.root);
+      });
+    });
+  }
+
   // -------------------------------------------------------------- scan --
 
   function setRunning(on) {
@@ -254,11 +534,13 @@
     $('btnAnCancel').hidden = !on;
     $('btnPickFolder').disabled = on;
     $('btnScanDrive').disabled = on;
+    document.querySelectorAll('#anRecentChips .chip').forEach((c) => { c.disabled = on; });
   }
 
   async function runScan(root) {
     if (!root) return;
     A.picked.clear();
+    A.pickedProj.clear();
     syncPicked();
     setRunning(true);
     $('anEmpty').hidden = true;
@@ -276,6 +558,9 @@
 
     A.tree = res.root;
     A.largest = res.largest || [];
+    A.extensions = res.extensions || [];
+    A.projects = res.projects || [];
+    A.diff = res.diff || null;
     A.dupes = [];
     A.lastStats = res.stats;
     $('anDupStat').textContent = t('an.dupCandidates', { n: res.dupCandidates || 0 });
@@ -286,61 +571,51 @@
       dirs: res.stats.dirs.toLocaleString(),
       s: (res.stats.ms / 1000).toFixed(1),
     });
+    if (res.recentRoots) paintRecent(res.recentRoots);
+
+    // Tab badges: how many project dirs, whether anything changed.
+    const projTab = document.querySelector('.an-tab[data-antab="projects"]');
+    if (projTab) projTab.dataset.badge = A.projects.length ? String(A.projects.length) : '';
+    const chgTab = document.querySelector('.an-tab[data-antab="changes"]');
+    if (chgTab) chgTab.dataset.badge = A.diff && A.diff.total ? (A.diff.total > 0 ? '▲' : '▼') : '';
 
     focusNode(A.tree);
     paintFiles();
+    paintTypes();
+    paintProjects();
+    paintChanges();
     paintDupes();
   }
 
   // ------------------------------------------------------------- trend --
 
-  async function paintTrend() {
-    let series;
-    try {
-      series = await window.dw.historySeries();
-    } catch {
-      return;
-    }
-    const pts = series?.points || [];
-    if (pts.length < 3) return;
-
-    const W = 600;
-    const H = 90;
-    const xs = pts.map((p) => p.at);
-    const ys = pts.map((p) => p.free);
-    const x0 = Math.min(...xs);
-    const x1 = Math.max(...xs);
-    const y0 = Math.min(...ys);
-    const y1 = Math.max(...ys);
-    // A flat line at the very top reads as "no data"; pad so movement shows.
-    const span = Math.max(1, y1 - y0);
-    const px = (v) => ((v - x0) / Math.max(1, x1 - x0)) * W;
-    const py = (v) => H - 8 - ((v - y0) / span) * (H - 20);
-
-    const line = pts.map((p, i) => `${i ? 'L' : 'M'} ${px(p.at).toFixed(1)} ${py(p.free).toFixed(1)}`).join(' ');
-    const area = `${line} L ${W} ${H} L 0 ${H} Z`;
-
-    $('trendSvg').innerHTML =
-      `<defs><linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
-         <stop offset="0%" stop-color="var(--accent)" stop-opacity=".22"/>
-         <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
-       </linearGradient></defs>
-       <path class="trend-area" d="${area}"/>
-       <path class="trend-line" d="${line}"/>
-       <circle class="trend-dot" cx="${px(pts[pts.length - 1].at).toFixed(1)}" cy="${py(pts[pts.length - 1].free).toFixed(1)}" r="2.6"/>`;
-
-    const days = Math.max(1, Math.round((x1 - x0) / 86400000));
-    $('trendStat').textContent = t('trend.range', {
-      days,
-      lo: bytes(y0),
-      hi: bytes(y1),
-    });
-    $('trendBox').hidden = false;
-  }
+  const paintTrend = () => desktop.paintTrend();
 
   // -------------------------------------------------------------- wire --
 
+  function switchTab(name) {
+    A.tab = name;
+    document.querySelectorAll('.an-tab').forEach((x) => x.classList.toggle('on', x.dataset.antab === name));
+    document.querySelectorAll('.an-pane').forEach((p) => {
+      p.classList.toggle('on', p.id === `anPane-${name}`);
+    });
+  }
+
   function wire() {
+    $('mapTree').onclick=()=>{ useTree=true; paintChart(); };
+    $('mapRing').onclick=()=>{ useTree=false; paintChart(); };
+    for (const id of ['sunWrap','anFolders']) {
+      const box=$(id);
+      const reset=()=>document.querySelectorAll('.linked').forEach(el=>el.classList.remove('linked'));
+      box.addEventListener('mouseover',e=>{
+        reset();
+        const path=e.target.closest('[data-path]')?.dataset.path;
+        if (!path) return;
+        const other=id==='sunWrap'?'anFolders':'sunWrap';
+        $(other).querySelectorAll('[data-path]').forEach(el=>el.classList.toggle('linked',el.dataset.path===path));
+      });
+      box.addEventListener('mouseleave',reset);
+    }
     $('btnPickFolder').addEventListener('click', async () => {
       const p = await window.dw.pickFolder();
       if (p) runScan(p);
@@ -352,6 +627,18 @@
     });
 
     $('btnAnCancel').addEventListener('click', () => window.dw.analyzeCancel());
+
+    // The focused folder itself, from the breadcrumb bar.
+    $('btnAnReveal').addEventListener('click', () => {
+      if (A.focus) window.dw.revealPath(A.focus.path);
+    });
+    $('btnAnCopy').addEventListener('click', (e) => {
+      if (!A.focus) return;
+      window.dw.copyText(A.focus.path);
+      flash(e.currentTarget);
+    });
+
+    $('btnProjRemove').addEventListener('click', removeProjects);
 
     $('btnFindDupes').addEventListener('click', async () => {
       $('btnFindDupes').disabled = true;
@@ -372,7 +659,7 @@
 
     $('btnAnSelNone').addEventListener('click', () => {
       A.picked.clear();
-      document.querySelectorAll('#view-analyze .chk.on').forEach((c) => c.classList.remove('on'));
+      document.querySelectorAll('#anPane-files .chk.on, #anPane-dupes .chk.on').forEach((c) => c.classList.remove('on'));
       syncPicked();
     });
 
@@ -401,22 +688,17 @@
       );
       A.picked.clear();
       syncPicked();
-      A.largest = A.largest.filter((f) => !paths.includes(f.path));
+      const gone=new Set(r.results.filter(x=>x.ok).map(x=>x.path));
+      A.largest = A.largest.filter((f) => !gone.has(f.path));
       A.dupes = A.dupes
-        .map((g) => ({ ...g, paths: g.paths.filter((p) => !paths.includes(p)) }))
+        .map((g) => ({ ...g, paths: g.paths.filter((p) => !gone.has(p)) }))
         .filter((g) => g.paths.length > 1);
       paintFiles();
       paintDupes();
     });
 
     document.querySelectorAll('.an-tab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        A.tab = tab.dataset.antab;
-        document.querySelectorAll('.an-tab').forEach((x) => x.classList.toggle('on', x === tab));
-        document.querySelectorAll('.an-pane').forEach((p) => {
-          p.classList.toggle('on', p.id === `anPane-${A.tab}`);
-        });
-      });
+      tab.addEventListener('click', () => switchTab(tab.dataset.antab));
     });
 
     window.dw.onAnalyzeProgress((p) => {
@@ -430,16 +712,23 @@
     window.dw.onDupProgress((p) => {
       $('anDupStat').textContent = t('an.hashProgress', { done: p.done, total: p.total });
     });
+
+    // Recent roots come with the settings; paint them before any scan.
+    window.dw.getSettings().then((s) => paintRecent(s.recentRoots)).catch(() => {});
   }
 
   /** Repaint everything that was rendered from cached data. Needed after a
    *  language switch: the chart, lists and header all hold finished strings,
    *  and none of them are covered by app.js's renderAll(). */
   function repaint() {
+    window.dw.getSettings().then((s) => paintRecent(s.recentRoots)).catch(() => {});
     if (!A.tree) return;
     paintChart();
     paintFolders();
     paintFiles();
+    paintTypes();
+    paintProjects();
+    paintChanges();
     paintDupes();
     syncPicked();
     if (A.lastStats) {
@@ -453,5 +742,5 @@
 
   // runScan is exposed so tests can drive a real scan without the native
   // folder dialog, which nothing can click in an automated run.
-  window.DWAnalyze = { wire, paintTrend, runScan, repaint };
+  window.DWAnalyze = { wire, paintTrend, runScan, repaint, switchTab };
 })();

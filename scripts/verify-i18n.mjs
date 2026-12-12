@@ -78,6 +78,16 @@ async function setLang(code) {
 
 const problems = [];
 
+// The checks below read the item list, which only exists once the first scan
+// has landed. That used to take ~5 s and happened to finish before the first
+// check; with the developer caches in the scan it no longer does, so wait for
+// it instead of relying on timing.
+for (let i = 0; i < 180; i += 1) {
+  const rows = await evaluate(`document.querySelectorAll('.row').length`);
+  if (rows > 0) break;
+  await wait(500);
+}
+
 // --- default (system) -------------------------------------------------------
 await evaluate(`document.querySelector('[data-view="settings"]').click()`);
 await wait(400);

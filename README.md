@@ -1,184 +1,137 @@
 # DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)
+**English** · [繁體中文](README.zh-TW.md)　|　**2.0.0 stable** · Windows x64
 
-Reclaim disk space from Docker Desktop / WSL2 virtual disks and Windows junk — with a tray monitor that tells you before things get tight.
+Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app.
 
-> A WSL2 VHDX only ever grows. Delete 100 GB of images inside Docker and Windows still shows the same disk usage, because that space became a hole *inside* the file. DiskWarden joins the two halves of the job: clean up Docker, then hand the hole back to Windows.
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v2.0.0/DiskWarden-Setup-2.0.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v2.0.0) · [Install and update](#install-and-update) · [AI storage](#ai-storage) · [Disk usage](#disk-usage)
 
-![Overview](docs/img/en/overview.png)
+![The 2.0 overview shows a ring chart of reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
----
+In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The ring shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 2.0 interface with sample data.
 
-## Why this exists
+## First scan
 
-| Problem | What DiskWarden does |
-|---|---|
-| `docker system df` says 180 GB reclaimable, but deleting it might break something | Every finding is tagged **safe / review / danger** with the consequence spelled out |
-| You clean Docker and free space doesn't move | Detects the gap between VHDX file size and real usage, compacts it in one click |
-| Afraid a cleanup will kill running containers | Checks each container's restart policy first and **names the ones that won't come back** |
-| Windows junk is scattered across a dozen folders | Scans 13 categories, including the hibernation file and `Windows.old` |
-| No idea when the disk will fill up again | Lives in the tray, tracks the trend, warns once when space or cache crosses a threshold |
+1. **Wait for the scan.** DiskWarden scans on startup. Choose **Rescan** to see the five stages and **Run in background** to keep browsing. Scans do not delete files.
+2. **Choose a source.** Hover over the ring or legend to see its contribution. Click a legend entry or a table row to inspect the details. **Review all standard items** opens the combined list.
+3. **Review the impact.** The standard list starts with nothing selected. Try **Select safe only**, review the individual entries, then click **Clean selected**. Save work in Docker and WSL before compacting a virtual disk. AI cache cleanup has its own confirmation.
+4. **Check the result.** Compare the cleanup log with free space in **Activity**. Other apps writing files, shared Docker layers and virtual disks can all affect the space you actually get back.
 
----
+[See the scan in progress](docs/img/light/progress.png) · [Light theme preview](docs/img/light/overview.png) (Traditional Chinese)
 
-## Install
+## Install and update
 
-Download `DiskWarden-Setup-1.2.4.exe` from [Releases](../../releases) and run it.
+| Current version | What to do |
+| --- | --- |
+| New installation or 1.x | Download and run `DiskWarden-Setup-2.0.0.exe`. Upgrading from 1.x requires this one manual installation. |
+| Installed 2.0.0 Beta 2 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
+| Installed 2.0.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-The installer needs no admin rights — it installs per-user. Only specific actions (compacting a VHDX, clearing the Windows Update cache) prompt for elevation.
+![An upgrade from Beta 2 to stable. The banner offers View release and Update & restart](docs/img/en/update.png)
 
-> **SmartScreen warning:** the installer is unsigned, so Windows shows "Windows protected your PC" on first run. Click **More info → Run anyway**. A code-signing certificate costs a few hundred USD a year, which is hard to justify for a free tool.
+The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
-### Build from source
+> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-2.0.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
 
-```bash
-npm install
-npm run dist        # produces dist/DiskWarden-Setup-1.2.4.exe
-npm start           # run without packaging
+## AI storage
+
+![Cursor and Windsurf caches selected for review. Conversations, snapshots and logs have a lock instead of a checkbox](docs/img/en/ai.png)
+
+Open **AI storage → AI scan scope** to add model stores, opt projects into Git checks or exclude folders. Exclusions apply only to AI scans. Inventory runs locally and checks up to 60,000 entries per scan. Narrow the scope and rescan if results are incomplete.
+
+| Tab | What you can inspect | What can change |
+| --- | --- | --- |
+| Tool caches | Choose **Details** for the path, detection reason and impact. Supported tools include Cursor, Windsurf, Codex, Claude Code, Gemini CLI and Antigravity. | Only recognized Chromium cache data and indexes from Cursor and Windsurf can be removed. Chats, snapshots, workspace data and logs stay locked. |
+| Models | Inspect Ollama, LM Studio, Hugging Face, ComfyUI and Stable Diffusion stores. Look for large weights, Ollama tags and possible partial downloads. | Locate files here and manage models in the original tool. |
+| Projects | Review test output, temporary scripts and Git worktrees in selected projects. | Locate or ignore a finding. Restore ignored entries under **AI scan scope**. Names and Git status cannot prove AI authorship. Modification dates do not show last use. |
+| Duplicates | Compare same-size model files or test output on demand using full SHA-256 hashes. Hard links count once. | This tab is read-only. |
+
+**Close the corresponding tool first.** In **Tool caches**, choose **Safe only**, select the caches and click **Review & clean**. Confirmation permanently removes verified cache files. The tool rebuilds them on launch. Each scan authorizes one batch for 30 minutes. Quick clean and weekly jobs exclude AI items. Standard cleanup skips a target if it would include a configured project or model folder.
+
+## Standard cleanup and risk
+
+| Level | Before you confirm |
+| --- | --- |
+| Safe | Usually temporary or rebuildable data. Your next build or install may need to download packages again. Disk compaction still interrupts Docker and WSL. |
+| Review | Check whether you need the writable layer of a stopped container, dependencies for offline builds or files in the Recycle Bin. |
+| Danger | Orphan volumes may contain databases. Removing `Windows.old` affects rollback. Removing the hibernation file disables hibernation. Check your backups first. |
+
+### Docker & WSL
+
+![Docker images, build cache, stopped containers, orphan volumes and a virtual disk with a What's inside button](docs/img/en/docker.png)
+
+Removing images can leave free space inside a WSL2 disk while Windows still sees a large VHDX file. Review Docker items first, then consider compaction to return unused space to Windows.
+
+- Select unused images individually. Estimates use the layers unique to each image. Removal runs without forcing deletion of images a container has started using.
+- On supported virtual disks, **What's inside** shows the largest folders under the mount point.
+- Compaction temporarily shuts down Docker and WSL. The confirmation names containers without a restart policy. Save your work, then check that services came back afterward. [See the confirmation](docs/img/en/confirm.png)
+
+### Windows and development
+
+**Windows** covers user and system temporary files, Windows Update, Delivery Optimization, thumbnails, crash dumps, error reports, Prefetch, the Recycle Bin, Chrome and Edge caches, GPU shader caches, `Windows.old` and hibernation. [View Windows cleanup](docs/img/en/windows.png)
+
+**Development** lists npm, Yarn, pnpm, pip, uv, NuGet, Gradle, Maven, Cargo, Go and VS Code caches. Keep package and module stores you need for offline builds.
+
+## Disk usage
+
+Start with **Choose folder** or **Scan whole drive**. Click a segment or a row on the right to drill down. Use the breadcrumb to go back, open the current folder in Explorer or copy its path.
+
+| Sunburst | Treemap |
+| --- | --- |
+| [![A sunburst shows several levels of folders](docs/img/en/analyze.png)](docs/img/en/analyze.png) | [![Rectangle area corresponds to the size of each folder](docs/img/en/treemap.png)](docs/img/en/treemap.png) |
+| Follow nested folders from the center outward. | Compare sibling folders by area. |
+
+One scan populates **Folders**, **Largest**, **Types**, **Projects**, **Changes** and **Duplicates**. Scan the same location again to see which folders grew or shrank across the first two levels.
+
+- **Projects** identifies rebuildable directories such as `node_modules`, `.venv`, `.next` and `__pycache__`. Removal **permanently deletes** the selected directories. Confirm you can rebuild them first.
+- **Duplicates** screens by size and file prefix, then hashes the full contents of remaining matches. The first copy in each group is kept. Selected copies go to the **Recycle Bin**. The separate AI duplicates tab is read-only. [View duplicate groups](docs/img/en/duplicates.png)
+
+## Activity and tray
+
+![Activity with cleanup totals, net free space change, the last 30 days and a list of recent cleanups](docs/img/en/history.png)
+
+In this example, cleanups reclaimed **81 GB** over 30 days and free space increased by **34 GB**. The first number adds up cleanup records. The second compares the first and last samples, so it also reflects new files. The log shows up to 12 recent cleanups.
+
+- Left-click the tray icon for capacity, rescanning, standard cleanup and AI cache review. Closing the window leaves the app in the tray. Right-click and choose **Quit DiskWarden** to exit.
+- Background sampling reads capacity every 30 minutes by default without waking Docker. Adjust the interval and alert thresholds for free space and build cache in **Settings**.
+- Weekly cleanup uses Windows Task Scheduler on Sundays at 03:00. It processes safe standard items that do not require elevation and writes to `auto-clean.log`.
+
+## Appearance and controls
+
+![Settings for language, theme, reduced motion, alerts, scheduling and updates](docs/img/en/settings.png)
+
+Switch between English and Traditional Chinese, choose a light or dark theme, or follow Windows. Overview counters and trend lines animate, and detail panels slide in from the side. **Reduce motion** skips transitions and counters. DiskWarden also respects the system's motion preference.
+
+## Build and test
+
+Use Windows x64 and Node.js 22. Quit any installed copy from the tray before running `npm start` for development. DiskWarden uses Electron 43. The main process handles disk operations through a limited set of calls exposed by an isolated preload script.
+
+```powershell
+npm ci
+npm run dist
+npm run verify:dist
+npm run verify:all
 ```
 
-### Verification
+The local build creates `dist/DiskWarden-Setup-2.0.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data.
 
-```bash
-npm run verify:all      # everything below, in order
-```
+<details>
+<summary>Targeted checks and implementation notes</summary>
 
-| Command | Checks |
-|---|---|
-| `npm run verify` | packaged build matches the installed copy, ignoring PNG encoder noise |
-| `npm run verify:sunburst` | arc geometry, including the full-turn case that cannot be drawn as an arc |
-| `npm run verify:asar` | `.asar` archives are sized correctly — **must run under Electron**, since plain Node has no asar shim and the bug cannot occur |
-| `npm run verify:theme` | measured contrast in both themes, and that no rule pins a literal colour |
-| `npm run verify:compact` | escaping in the generated PowerShell, and the elevated progress pipeline |
-| `npm run verify:i18n` | both languages render, no raw keys, nothing stranded in the previous language |
-| `npm run verify:analyze` | the analyze view paints its own chart and lists from a real scan |
-| `npm run install:verify` | installs the built package and confirms the running process is the installed copy |
+| Run with `npm run` | Coverage |
+| --- | --- |
+| `verify:ai`, `verify:updates` | Cache eligibility, protected paths, expired scans, release channels and corrupted downloads |
+| `verify:compact`, `verify:compact-ui` | PowerShell quoting, elevated progress and status messages |
+| `verify:catalogue`, `verify:i18n`, `verify:theme` | Translation keys, placeholders, live language switching and contrast |
+| `verify:analyze`, `verify:sunburst`, `verify:asar` | Drill-down, chart geometry and archive size with Electron's filesystem behavior |
+| `verify:overview`, `verify:desktop` | Storage sources, tray, keyboard and motion preferences, AI review and update prompts |
 
-The CDP-based checks (`verify:i18n`, `verify:analyze`, and both `shoot` scripts) start and stop their own app instance through `scripts/with-app.cjs`. It spawns Electron detached and polls until CDP answers, rather than launching it in the foreground and sleeping — a GUI process started in the foreground never returns, so that pattern leaves the shell hanging until something else kills it.
+- Keep Docker output decoding separate from WSL output decoding. Docker uses UTF-8 and WSL uses UTF-16LE. BusyBox in Docker Desktop supports `df -P -k`.
+- Wait for WSL shutdown before opening the VHDX. Use 64-bit arithmetic for byte counts in PowerShell.
+- Update both `src/shared/i18n.js` and `src/shared/desktop-i18n.js` when adding a locale. Paths and scan results can appear in local test logs. Use only the fixture screenshots for publication.
 
----
+</details>
 
-## Safety model
-
-This is a deletion tool, so the boundaries are explicit.
-
-### What never happens
-
-- **Running containers are never stopped.** The only action that touches Docker's lifecycle is VHDX compaction, which says so up front and asks first.
-- **Mounted volumes are never removed.** Only the "orphan volumes" entry touches volumes at all; it is tagged **danger** and unchecked by default.
-- **There is no generic delete API.** Each action maps to a hard-coded id and path, so the renderer cannot ask the main process to delete an arbitrary location.
-- **Compaction moves no data.** It returns the empty space inside the file to Windows; containers and images are untouched.
-
-### Three risk tiers
-
-| Tier | Meaning | Examples |
-|---|---|---|
-| 🟢 **Safe** | Regenerates automatically, or was disposable to begin with | Build cache, Temp, thumbnail cache, browser cache |
-| 🟡 **Review** | Needs re-downloading or rebuilding, but no data is lost | Unused images, stopped containers, Prefetch |
-| 🔴 **Danger** | **Data is gone permanently** | Orphan volumes (may hold databases), `Windows.old`, hibernation file |
-
-**Nothing is selected by default.** Pick what you want, or hit *Select safe items only*.
-
-![Confirmation dialog](docs/img/en/confirm.png)
-
-The confirmation dialog lists exactly what will be processed, warns about anything irreversible, and for compaction reports whether every running container will return on its own.
-
----
-
-## What it scans
-
-### Docker
-
-![Docker view](docs/img/en/docker.png)
-
-Build cache, unused images, stopped containers, orphan volumes — read from `docker system df` for exact byte counts, not estimates. Virtual disks cover `docker_data.vhdx` plus the `ext4.vhdx` of every registered WSL distro, each showing file size against actual usage so you can see the reclaimable hole.
-
-### Windows
-
-![Windows junk view](docs/img/en/windows.png)
-
-User and system Temp, Windows Update cache, Delivery Optimization, thumbnail cache, crash dumps, error reports, Prefetch, Recycle Bin, Chrome and Edge caches, `Windows.old`, and `hiberfil.sys`.
-
----
-
-## Tray monitor
-
-- Samples every 30 minutes (configurable). Reads capacity only — **it never wakes Docker up**.
-- The tray icon is tinted by free space: indigo normally, amber below 15%, red below 7%.
-- Notifies once when space runs low or the build cache passes your threshold, and does not nag about the same condition again.
-- Right-click to rescan, run a quick safe-only clean, or open the main window.
-- Closing the window hides it to the tray; **Quit** in the tray menu exits for real.
-
-![Settings](docs/img/en/settings.png)
-
-**Weekly automatic clean** registers a Windows scheduled task (Sundays 03:00) that runs the app headless with `--auto-clean`, clears the safe items, logs to `auto-clean.log`, and exits. It is a Task Scheduler entry rather than an in-app timer because a weekly clean that only fires while the window happens to be open is not a schedule.
-
-### Motion
-
-Durations follow a budget rather than taste — small UI 150–200ms, panels 200–300ms, view transitions 320ms, exits at ~75% of their entrance. Everything animates `transform`/`opacity` only; the sunburst repaints 100+ arcs at once and anything touching layout visibly stutters.
-
-`prefers-reduced-motion` collapses all of it. Not "less motion" — none, because a large rotating chart is exactly what that setting exists to stop. The spinner and indeterminate bar are the only survivors, since they communicate "work is happening" and have no static equivalent.
-
----
-
-## Disk usage analysis
-
-![Disk usage](docs/img/en/analyze.png)
-
-A sunburst of where the space actually went. Pick a folder for a result in seconds, or scan the whole drive — the walk runs at roughly 30,000 files/second, so a full C: takes a minute or two and can be stopped at any point.
-
-Click a ring segment or a row to drill in; the breadcrumb walks back out. The centre always reads the segment under the pointer, so you can sweep the chart and watch the numbers rather than hunting for a tooltip.
-
-One walk produces all three tabs. Folders, largest files, and duplicate candidates come from the same traversal, because scanning the same tree three times to answer three questions about it costs three times as much for no new information.
-
-### Duplicates
-
-![Duplicates](docs/img/en/duplicates.png)
-
-Files with a unique size cannot be duplicates, so only size collisions are ever read. Those get a 64 KB head hash first, and only survivors are read end-to-end — two 4 GB files that differ in their first block are separated after 128 KB instead of 8 GB.
-
-**The first copy in each group is never selectable.** A duplicate group with every row ticked is how someone deletes the only copy they had.
-
-Deletions from this view go to the **Recycle Bin**, not a hard unlink — these are your own documents, not caches known to be disposable.
-
----
-
-## Language
-
-DiskWarden ships in **English** and **繁體中文**, and follows your Windows display language on first run. Change it under *Settings → Display language*; the switch is immediate and does not require a restart or a rescan.
-
-That last part is a design constraint rather than a detail: the scanner returns message *keys* across the IPC boundary, never finished sentences. Had it returned translated text, switching language would have meant re-running a scan — several seconds of Docker and filesystem work — just to relabel a list that had not changed.
-
-Adding a language means adding one catalogue to `src/shared/i18n.js`; nothing else needs touching, and `npm run verify:i18n` drives the running app to check that both languages render with no raw keys and no strings stranded in the previous language.
-
----
-
-## Technical notes
-
-Electron 43 plus native Windows APIs. No frontend framework, and the renderer has no Node access (`contextIsolation` on, communicating over a small named IPC surface).
-
-`npm audit` is clean. Dependencies are kept on supported releases — each Electron major is maintained for roughly six months, and an EOL runtime is not something to leave resident in a user's tray.
-
-Things that cost time to work out, recorded so they don't have to be rediscovered:
-
-- **`docker-desktop` ships BusyBox**, whose `df` rejects `--output=used`. Probe with POSIX `df -P -k` instead.
-- **`docker.exe` emits UTF-8 while `wsl.exe` emits UTF-16LE.** Setting one console encoding globally corrupts the other — this once reported 22 running containers as 1.
-- **`hiberfil.sys` is invisible to the .NET file APIs** without elevation, so its size is derived from the power configuration in the registry.
-- **PowerShell's `[Math]::Max(0, $x)` infers Int32** from the literal and overflows on any byte count above 2 GB.
-- **Confirm `wsl --shutdown` actually finished** before compacting; a live VM holds the VHDX open and compaction silently does nothing.
-- **CSP `style-src` needs `'self'`**, or the external stylesheet is blocked and the whole UI renders unstyled.
-- **`[hidden]` loses to `display: grid`** in CSS specificity, which showed every modal at startup until `.overlay[hidden]{display:none}` was added.
-- **A dev run exiting instantly is usually not a bug** — the installed copy holds the single-instance lock. Quit it first.
-
----
-
-## Related
-
-[Shrink-DockerVHD](https://github.com/h63016401/Shrink-DockerVHD) — the same VHDX compaction as a PowerShell script, for scheduled or headless use.
-
----
-
-## License
+[GitHub Actions release process](.github/RELEASING.md) · [Shrink-DockerVHD for PowerShell](https://github.com/h63016401/Shrink-DockerVHD) · [Icon license](assets/ui/LICENSE)
 
 MIT © Chih-Hao (National Central University)

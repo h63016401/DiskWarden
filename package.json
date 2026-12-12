@@ -1,6 +1,6 @@
 {
   "name": "diskwarden",
-  "version": "1.2.4",
+  "version": "2.0.0",
   "description": "Reclaim disk space from Docker/WSL virtual disks and Windows junk, with a tray monitor.",
   "author": "志豪 (國立中央大學)",
   "license": "MIT",
@@ -10,20 +10,26 @@
     "prepare-build": "node scripts/prepare-build.mjs",
     "start": "electron .",
     "dev": "electron . --dev",
-    "dist": "npm run icons && npm run prepare-build && electron-builder --win --x64",
+    "dist": "npm run icons && npm run prepare-build && electron-builder --win --x64 --publish never",
     "pack": "npm run icons && npm run prepare-build && electron-builder --win --x64 --dir",
     "verify": "node scripts/verify-build.mjs",
     "verify:i18n": "node scripts/with-app.cjs 9333 scripts/verify-i18n.mjs",
     "verify:analyze": "node scripts/with-app.cjs 9555 scripts/verify-analyze.mjs",
     "verify:sunburst": "node scripts/verify-sunburst.cjs",
     "verify:asar": "electron scripts/verify-asar-size.cjs",
-    "verify:all": "npm run verify:compact && npm run verify:sunburst && npm run verify:asar && npm run verify:theme && npm run verify:compact-ui && npm run verify:i18n && npm run verify:analyze",
-    "shoot": "node scripts/with-app.cjs 9333 scripts/shoot-docs.mjs",
-    "shoot:analyze": "node scripts/with-app.cjs 9555 scripts/shoot-analyze.mjs",
+    "verify:catalogue": "node scripts/verify-catalogue.cjs",
+    "verify:overview": "node scripts/with-app.cjs 9444 scripts/verify-overview.mjs",
+    "verify:ai": "node --test scripts/verify-ai.cjs",
+    "verify:updates": "node --test scripts/verify-updates.cjs && electron scripts/verify-update-download.cjs",
+    "verify:desktop": "node scripts/with-app.cjs 9777 scripts/verify-desktop.mjs",
+    "verify:dist": "npm run verify:asar && node scripts/with-app.cjs 9777 scripts/verify-desktop.mjs --built",
+    "verify:all": "npm run verify:updates && npm run verify:ai && npm run verify:catalogue && npm run verify:compact && npm run verify:sunburst && npm run verify:asar && npm run verify:theme && npm run verify:compact-ui && npm run verify:i18n && npm run verify:analyze && npm run verify:overview && npm run verify:desktop",
+    "shoot": "electron scripts/shoot-docs.mjs",
+    "shoot:analyze": "electron scripts/shoot-docs.mjs --analyze",
     "install:verify": "node scripts/install-and-verify.cjs",
     "verify:theme": "node scripts/with-app.cjs 9666 scripts/verify-theme.mjs",
     "verify:compact": "node scripts/verify-compact-script.cjs && node scripts/verify-compact-progress.cjs",
-    "shoot:light": "node scripts/with-app.cjs 9666 scripts/shoot-light.mjs",
+    "shoot:light": "electron scripts/shoot-docs.mjs --light",
     "verify:compact-ui": "node scripts/with-app.cjs 9666 scripts/verify-compact-ui.mjs"
   },
   "devDependencies": {
@@ -36,6 +42,11 @@
   "build": {
     "appId": "com.chihhao.diskwarden",
     "productName": "DiskWarden",
+    "publish": {
+      "provider": "github",
+      "owner": "h63016401",
+      "repo": "DiskWarden"
+    },
     "copyright": "Copyright (c) 2026 志豪",
     "directories": {
       "output": "dist",
@@ -77,5 +88,9 @@
     "electron@43.4.1": true,
     "sharp@0.35.4": true,
     "electron-winstaller@5.4.0": true
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12",
+    "semver": "7.8.6"
   }
 }

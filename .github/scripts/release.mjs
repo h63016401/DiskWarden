@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -58,10 +58,12 @@ export async function decide(meta, sha, get) {
 }
 
 export function releaseArgs(meta, repo, sha, hash) {
+  const file = new URL(`./notes/${meta.tag}.md`, import.meta.url);
+  const notes = existsSync(file) ? readFileSync(file, 'utf8').trim() : 'Windows x64 · NSIS';
   return [
     'release', 'create', meta.tag, '--repo', repo, '--target', sha,
     '--title', `DiskWarden ${meta.version}`, '--generate-notes',
-    '--notes', `Windows x64 · NSIS\n\nSHA-256 (${meta.filename})\n\n    ${hash}`,
+    '--notes', `${notes}\n\nSHA-256 (${meta.filename})\n\n    ${hash}`,
     ...(meta.prerelease ? ['--prerelease', '--latest=false'] : ['--latest']),
     `release/${meta.filename}`, `release/${meta.filename}.sha256`,
     `release/${meta.filename}.blockmap`, 'release/latest.yml',

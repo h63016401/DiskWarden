@@ -94,7 +94,86 @@ async function scanDocker() {
   stats.running = ps && !ps.failed ? ps.stdout.split('\n').filter(Boolean).length : 0;
   stats.total = psa && !psa.failed ? psa.stdout.split('\n').filter(Boolean).length : 0;
 
+  // Per-image rows. The aggregate "unused images" entry is all-or-nothing:
+  // keeping one image you still want meant giving up the whole prune. When the
+  // verbose listing is available, every unused image becomes its own row and
+  // the aggregate is dropped; if it is not, the aggregate stays as before.
+  const perImage = await unusedImages();
+  if (perImage.length) {
+    const at = items.findIndex((i) => i.id === 'docker.images.unused');
+    if (at !== -1) items.splice(at, 1);
+    items.push(...perImage);
+  }
+
   return { items, stats, available: true };
+}
+
+/** One row per image no container references, sized by what deleting it alone
+ *  would free (UniqueSize — layers shared with other images stay). */
+async function unusedImages() {
+  const r = await docker(['system', 'df', '-v', '--format', '{{json .}}'], { timeout: 90000 });
+  if (!r || r.failed) return [];
+  let j;
+  try {
+    j = JSON.parse(r.stdout.trim());
+  } catch {
+    return [];
+  }
+  const images = Array.isArray(j?.Images) ? j.Images : [];
+  const out = [];
+  for (const im of images) {
+    if (Number(im.Containers) > 0) continue;
+    const id = String(im.ID || '').replace(/^sha256:/, '').slice(0, 12);
+    if (!id) continue;
+    const unique = parseDockerSize(im.UniqueSize);
+    if (unique <= 0) continue;
+    const repo = im.Repository && im.Repository !== '<none>' ? im.Repository : '';
+    const tag = im.Tag && im.Tag !== '<none>' ? `:${im.Tag}` : '';
+    out.push({
+      id: `docker.image:${id}`,
+      group: 'docker',
+      // Image names are data, not UI copy, so this row carries a literal name
+      // and the catalogue only supplies the description.
+      name: repo ? `${repo}${tag}` : null,
+      nameKey: repo ? null : 'item.docker.image.dangling',
+      nameVars: repo ? null : { id },
+      detailKey: 'item.docker.image.d',
+      detailVars: { id, created: im.CreatedSince || '', shared: im.SharedSize || '0B' },
+      size: unique,
+      imageId: id,
+      risk: 'review',
+    });
+  }
+  out.sort((a, b) => b.size - a.size);
+  return out;
+}
+
+/**
+ * What is inside a virtual disk. The VHDX item only knows the file size and
+ * the used total; this asks the distro itself where the bytes are. Runs `du`
+ * inside the distro, which starts it if it was stopped — so the caller gates
+ * this behind an explicit click rather than running it on every scan.
+ *
+ * -x keeps du on one filesystem, so /mnt/c and friends are never counted.
+ */
+async function vhdxInside(distro, mount, { depth = 3, limit = 40 } = {}) {
+  const r = await run(
+    'wsl.exe',
+    ['-d', distro, '-u', 'root', '--', 'du', '-x', '-k', '-d', String(depth), mount],
+    { timeout: 180000 }
+  );
+  const text = (r.stdout || '').replace(/\0/g, '');
+  const rows = [];
+  for (const line of text.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(.+)$/);
+    if (!m) continue;
+    const p = m[2];
+    if (p === mount) continue;
+    rows.push({ path: p, size: Number(m[1]) * 1024 });
+  }
+  if (!rows.length) return { ok: false, error: (r.stderr || r.stdout || '').replace(/\0/g, '').trim().slice(0, 300) };
+  rows.sort((a, b) => b.size - a.size);
+  return { ok: true, rows: rows.slice(0, limit), mount };
 }
 
 /** Containers that would NOT restart by themselves after a WSL shutdown. */
@@ -182,16 +261,20 @@ async function scanVhdx() {
     const isDockerData = /docker_data\.vhdx$/i.test(t.path);
     const distroName = t.nameVars?.name || null;
 
+    // Where this disk is visible from inside WSL; vhdxInside() asks there.
+    let inside = null;
     if (isDockerData) {
-      used = await usedBytes('docker-desktop', '/mnt/docker-desktop-disk');
+      inside = { distro: 'docker-desktop', mount: '/mnt/docker-desktop-disk' };
     } else if (distroName) {
-      used = await usedBytes(distroName, '/');
+      inside = { distro: distroName, mount: '/' };
     }
+    if (inside) used = await usedBytes(inside.distro, inside.mount);
 
     const slack = used != null ? Math.max(0, t.size - used) : null;
     items.push({
       id: `vhdx:${t.path}`,
       group: 'vhdx',
+      inside,
       nameKey: t.nameKey,
       nameVars: t.nameVars,
       detailKey: used != null ? 'item.vhdx.d' : 'item.vhdx.dUnknown',
@@ -278,94 +361,163 @@ const WIN_TARGETS = [
   },
   { id: 'win.windowsold', dir: '%SystemDrive%\\Windows.old', risk: 'danger', needsAdmin: true },
   { id: 'win.hiberfil', special: 'hiberfil', risk: 'danger', needsAdmin: true },
+  // GPU shader caches: compiled on first use, recompiled on demand. Several
+  // GB on a machine that plays games or runs Electron apps.
+  {
+    id: 'win.shadercache',
+    dirs: ['%LOCALAPPDATA%\\NVIDIA\\DXCache', '%LOCALAPPDATA%\\NVIDIA\\GLCache', '%LOCALAPPDATA%\\D3DSCache',
+           '%LOCALAPPDATA%\\AMD\\DxCache', '%LOCALAPPDATA%\\AMD\\GLCache'],
+    risk: 'safe',
+  },
+
+  // ---- developer tool caches ------------------------------------------------
+  // The people who install Docker Desktop also have npm, pip and friends, and
+  // their caches grow for years because nothing ever asks. Two tiers:
+  //   safe   pure download/HTTP caches — the next install refetches
+  //   review package stores a project resolves against — builds work again
+  //          after a reinstall, but not offline, so worth a look first
+  { id: 'dev.npm', dir: '%LOCALAPPDATA%\\npm-cache', risk: 'safe', group: 'dev' },
+  { id: 'dev.yarn', dir: '%LOCALAPPDATA%\\Yarn\\Cache', risk: 'safe', group: 'dev' },
+  { id: 'dev.pnpm', dir: '%LOCALAPPDATA%\\pnpm\\store', risk: 'review', group: 'dev' },
+  { id: 'dev.pip', dir: '%LOCALAPPDATA%\\pip\\cache', risk: 'safe', group: 'dev' },
+  { id: 'dev.uv', dir: '%LOCALAPPDATA%\\uv\\cache', risk: 'safe', group: 'dev' },
+  { id: 'dev.nuget.http', dir: '%LOCALAPPDATA%\\NuGet\\v3-cache', risk: 'safe', group: 'dev' },
+  { id: 'dev.nuget.packages', dir: '%USERPROFILE%\\.nuget\\packages', risk: 'review', group: 'dev' },
+  { id: 'dev.gradle', dir: '%USERPROFILE%\\.gradle\\caches', risk: 'review', group: 'dev' },
+  { id: 'dev.maven', dir: '%USERPROFILE%\\.m2\\repository', risk: 'review', group: 'dev' },
+  { id: 'dev.cargo', dir: '%USERPROFILE%\\.cargo\\registry', risk: 'review', group: 'dev' },
+  { id: 'dev.go.build', dir: '%LOCALAPPDATA%\\go-build', risk: 'safe', group: 'dev' },
+  { id: 'dev.go.mod', dir: '%USERPROFILE%\\go\\pkg\\mod', risk: 'review', group: 'dev' },
+  {
+    id: 'dev.vscode',
+    dirs: ['%APPDATA%\\Code\\Cache', '%APPDATA%\\Code\\CachedData', '%APPDATA%\\Code\\CachedExtensionVSIXs',
+           '%APPDATA%\\Code\\Code Cache'],
+    risk: 'safe',
+    group: 'dev',
+  },
 ];
 
-async function scanWindows() {
-  const items = [];
-
-  for (const t of WIN_TARGETS) {
-    try {
-      if (t.special === 'recyclebin') {
-        const j = await psJson(
-          '$s=(New-Object -ComObject Shell.Application).NameSpace(10);' +
-            '$b=0;$c=0; if ($s) { foreach ($i in $s.Items()) { $b += $i.Size; $c++ } };' +
-            '[pscustomobject]@{size=$b;count=$c} | ConvertTo-Json -Compress',
-          { timeout: 45000 }
-        );
-        if (j && Number(j.size) > 0) {
-          items.push({
-            ...baseItem(t),
-            size: Number(j.size),
-            detailKey: 'item.win.recyclebin.dn',
-            detailVars: { n: j.count },
-          });
-        }
-        continue;
-      }
-
-      if (t.special === 'hiberfil') {
-        // hiberfil.sys is invisible to the .NET file APIs without elevation,
-        // even though it plainly exists. Read the size from the registry-backed
-        // power configuration instead: when hibernation is on, Windows sizes
-        // the file as a fraction of physical RAM.
-        const j = await psJson(
-          '$on = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power"' +
-            ' -Name HibernateEnabled -EA SilentlyContinue).HibernateEnabled;' +
-            '$ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;' +
-            '$pct = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power"' +
-            ' -Name HiberFileSizePercent -EA SilentlyContinue).HiberFileSizePercent;' +
-            '[pscustomobject]@{on=[int]$on;ram=[int64]$ram;pct=[int]$pct} | ConvertTo-Json -Compress',
-          { timeout: 20000 }
-        );
-        if (j && Number(j.on) === 1 && Number(j.ram) > 0) {
-          const pct = Number(j.pct) > 0 ? Number(j.pct) : 40; // Windows default
-          items.push({
-            ...baseItem(t),
-            size: Math.round((Number(j.ram) * pct) / 100),
-            path: `${process.env.SystemDrive || 'C:'}\\hiberfil.sys`,
-            detailKey: 'item.win.hiberfil.dPct',
-            detailVars: { pct },
-          });
-        }
-        continue;
-      }
-
-      const dir = expand(t.dir);
-      if (!dir || !fs.existsSync(dir)) continue;
-
-      if (t.filter) {
-        let size = 0;
-        let files = 0;
-        for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
-          if (!e.isFile() || !t.filter.test(e.name)) continue;
-          try {
-            size += (await fsp.lstat(path.join(dir, e.name))).size;
-            files += 1;
-          } catch {
-            /* locked */
-          }
-        }
-        if (size > 0) items.push({ ...baseItem(t), size, path: dir, files });
-        continue;
-      }
-
-      const { size, files, partial } = await dirSize(dir);
-      if (size > 0) {
-        // `partial` means the walk hit its budget, so the number is a floor.
-        // The renderer appends the estimate note to the normal description.
-        items.push({ ...baseItem(t), size, path: dir, files, partial });
-      }
-    } catch {
-      /* a target we cannot read is simply not offered */
+/** Run `fn` over `list` with at most `limit` in flight; results keep order. */
+async function pool(list, limit, fn) {
+  const out = new Array(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next;
+      next += 1;
+      out[i] = await fn(list[i]);
     }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+  return out;
+}
+
+async function scanWindows() {
+  // Targets are independent, so measure several at once. Serially, the
+  // developer caches alone (pip, uv, gradle: tens of thousands of small files
+  // each) pushed the scan from ~5 s to ~14 s; readdir on an SSD parallelises
+  // well, and a pool keeps a pathological directory from starving the rest.
+  const results = await pool(WIN_TARGETS, 6, measureTarget);
+  return results.filter(Boolean);
+}
+
+/** Measure one target; null when it is absent, empty or unreadable. */
+async function measureTarget(t) {
+  try {
+    if (t.special === 'recyclebin') {
+      const j = await psJson(
+        '$s=(New-Object -ComObject Shell.Application).NameSpace(10);' +
+          '$b=0;$c=0; if ($s) { foreach ($i in $s.Items()) { $b += $i.Size; $c++ } };' +
+          '[pscustomobject]@{size=$b;count=$c} | ConvertTo-Json -Compress',
+        { timeout: 45000 }
+      );
+      if (j && Number(j.size) > 0) {
+        return {
+          ...baseItem(t),
+          size: Number(j.size),
+          detailKey: 'item.win.recyclebin.dn',
+          detailVars: { n: j.count },
+        };
+      }
+      return null;
+    }
+
+    if (t.special === 'hiberfil') {
+      // hiberfil.sys is invisible to the .NET file APIs without elevation,
+      // even though it plainly exists. Read the size from the registry-backed
+      // power configuration instead: when hibernation is on, Windows sizes
+      // the file as a fraction of physical RAM.
+      const j = await psJson(
+        '$on = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power"' +
+          ' -Name HibernateEnabled -EA SilentlyContinue).HibernateEnabled;' +
+          '$ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;' +
+          '$pct = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power"' +
+          ' -Name HiberFileSizePercent -EA SilentlyContinue).HiberFileSizePercent;' +
+          '[pscustomobject]@{on=[int]$on;ram=[int64]$ram;pct=[int]$pct} | ConvertTo-Json -Compress',
+        { timeout: 20000 }
+      );
+      if (j && Number(j.on) === 1 && Number(j.ram) > 0) {
+        const pct = Number(j.pct) > 0 ? Number(j.pct) : 40; // Windows default
+        return {
+          ...baseItem(t),
+          size: Math.round((Number(j.ram) * pct) / 100),
+          path: `${process.env.SystemDrive || 'C:'}\\hiberfil.sys`,
+          detailKey: 'item.win.hiberfil.dPct',
+          detailVars: { pct },
+        };
+      }
+      return null;
+    }
+
+    // Several directories that are one thing to the user (an app's three
+    // cache folders) are measured together and reported as one row.
+    if (t.dirs) {
+      let size = 0;
+      let files = 0;
+      let partial = false;
+      const present = [];
+      for (const d of t.dirs.map(expand)) {
+        if (!d || !fs.existsSync(d)) continue;
+        const r = await dirSize(d);
+        size += r.size;
+        files += r.files;
+        partial = partial || r.partial;
+        present.push(d);
+      }
+      return size > 0 ? { ...baseItem(t), size, path: present[0], paths: present, files, partial } : null;
+    }
+
+    const dir = expand(t.dir);
+    if (!dir || !fs.existsSync(dir)) return null;
+
+    if (t.filter) {
+      let size = 0;
+      let files = 0;
+      for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+        if (!e.isFile() || !t.filter.test(e.name)) continue;
+        try {
+          size += (await fsp.lstat(path.join(dir, e.name))).size;
+          files += 1;
+        } catch {
+          /* locked */
+        }
+      }
+      return size > 0 ? { ...baseItem(t), size, path: dir, files } : null;
+    }
+
+    const { size, files, partial } = await dirSize(dir);
+    // `partial` means the walk hit its budget, so the number is a floor.
+    // The renderer appends the estimate note to the normal description.
+    return size > 0 ? { ...baseItem(t), size, path: dir, files, partial } : null;
+  } catch {
+    return null; // a target we cannot read is simply not offered
   }
-  return items;
 }
 
 function baseItem(t) {
   return {
     id: t.id,
-    group: 'windows',
+    group: t.group || 'windows',
     nameKey: `item.${t.id}`,
     detailKey: t.detailKey || `item.${t.id}.d`,
     risk: t.risk,
@@ -392,12 +544,17 @@ async function scanDrive(driveLetter) {
   };
 }
 
-async function scanAll() {
+async function scanAll(onStage=()=>{}) {
+  const measure=async (stage,scan)=>{
+    const result=await scan();
+    onStage(stage);
+    return result;
+  };
   const [drive, dockerRes, vhdx, windows] = await Promise.all([
-    scanDrive(),
-    scanDocker(),
-    scanVhdx(),
-    scanWindows(),
+    measure('drive',scanDrive),
+    measure('docker',scanDocker),
+    measure('vhdx',scanVhdx),
+    measure('windows',scanWindows),
   ]);
   const items = [...dockerRes.items, ...vhdx, ...windows].filter((i) => i.size > 0);
   return {
@@ -412,4 +569,7 @@ async function scanAll() {
   };
 }
 
-module.exports = { scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, containersWithoutRestartPolicy, dockerAvailable, WIN_TARGETS };
+module.exports = {
+  scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside,
+  containersWithoutRestartPolicy, dockerAvailable, WIN_TARGETS,
+};

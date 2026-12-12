@@ -67,10 +67,7 @@ check('sunburst global loaded', await ev(`!!(window.Sunburst && window.Sunburst.
 
 // --- run a real scan --------------------------------------------------------
 // Drive the IPC directly; the folder picker is a native dialog we cannot click.
-const target = await ev(`(async () => {
-  const p = 'C:\\\\Users\\\\how\\\\Documents\\\\GitHub\\\\DiskWarden';
-  return p;
-})()`);
+const target = process.cwd();
 console.log(`\nscanning ${target}`);
 
 await ev(`(async () => {
@@ -116,10 +113,11 @@ check('breadcrumb shows the root', ui.crumbs > 0);
 check('centre readout filled', /\d/.test(ui.centre), ui.centre);
 check('header total filled', /\d/.test(ui.total), ui.total);
 
-// Drill into the biggest child and confirm the chart follows.
+// Keep this branch stable even when dist contains several Windows builds.
 const drill = await ev(`(() => {
   const before = document.getElementById('sunCName').textContent;
-  const row = document.querySelector('#anFolders .an-row');
+  const row = [...document.querySelectorAll('#anFolders .an-row')]
+    .find(r=>r.querySelector('.an-row-name').firstChild.textContent==='node_modules');
   if (!row) return { ok: false };
   row.click();
   return { before, after: document.getElementById('sunCName').textContent,
@@ -128,6 +126,132 @@ const drill = await ev(`(() => {
 check('drill-down changes focus', drill.ok !== false && drill.before !== drill.after,
   `${drill.before} -> ${drill.after}`);
 check('breadcrumb grew after drill', (drill.crumbs || 0) > ui.crumbs);
+
+// Past the levels the main process shipped. The renderer gets 4 levels; this
+// repo's node_modules goes 8+ deep, so following the fixture path all the
+// way down has to cross that boundary and fetch the rest — or it stops at a
+// folder that says "no subfolders" while plainly having them, which is the
+// bug this guards.
+console.log('\ndeep drill-down:');
+const deep = await ev(`(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const crumbs = () => document.querySelectorAll('#anCrumbs .crumb').length;
+  // Following the biggest folder is no good: electron/dist is the heaviest
+  // branch and its two subfolders are flat. Steer by name down a path that is
+  // known to be eight deep instead. The drill above already left the focus on
+  // node_modules, so the route starts one level below it.
+  const route = ['app-builder-lib', 'node_modules', '@electron', 'get',
+                 'node_modules', 'fs-extra', 'lib'];
+  let steps = 0;
+  for (const seg of route) {
+    const row = [...document.querySelectorAll('#anFolders .an-row')]
+      .find((r) => r.querySelector('.an-row-name').textContent === seg);
+    if (!row) break;
+    const before = crumbs();
+    row.click();
+    for (let t = 0; t < 20 && crumbs() === before; t += 1) await wait(100);
+    if (crumbs() === before) break;
+    steps += 1;
+  }
+  return { steps, want: route.length, crumbs: crumbs(),
+           path: document.querySelector('#anCrumbs .crumb.here')?.title || '',
+           rows: document.querySelectorAll('#anFolders .an-row').length,
+           segs: document.querySelectorAll('#sunWrap .sun-seg').length };
+})()`);
+check('drilled past the 4 shipped levels', deep.steps === deep.want,
+  `${deep.steps}/${deep.want} steps, ${deep.crumbs} crumbs -> ${deep.path}`);
+check('deep focus has its own folders and chart', deep.rows > 0 && deep.segs > 0,
+  `${deep.rows} rows, ${deep.segs} segments`);
+
+const sub = await ev(`(async () => {
+  const r = await window.dw.analyzeSubtree(${JSON.stringify(target + '\\node_modules')}, 2);
+  const depthOf = (n) => (n.children.length ? 1 + Math.max(...n.children.map(depthOf)) : 0);
+  let cut = 0;
+  const walk = (n) => { if (n.more) cut += 1; n.children.forEach(walk); };
+  if (r.ok) walk(r.node);
+  const bad = await window.dw.analyzeSubtree('Z:\\\\nowhere', 2);
+  return { ok: r.ok, depth: r.ok ? depthOf(r.node) : -1, kids: r.ok ? r.node.children.length : 0,
+           cut, badOk: bad.ok };
+})()`);
+check('subtree IPC answers for a known folder', sub.ok && sub.kids > 0, `${sub.kids} children`);
+check('subtree honours the requested depth', sub.depth === 2, `depth ${sub.depth}`);
+check('cut-off nodes carry the more flag', sub.cut > 0, `${sub.cut} marked`);
+check('subtree IPC rejects an unknown path', sub.badOk === false);
+
+// Back to the root so the geometry check below sees the whole tree.
+await ev(`document.querySelector('#anCrumbs .crumb').click()`);
+await wait(300);
+
+// --- the newer panes --------------------------------------------------------
+// Types, project junk and changes all come from the same walk; a pane that
+// stayed empty means the data was dropped somewhere between analyzer and DOM.
+console.log('\nfile types / project junk / changes / actions:');
+const panes = await ev(`(() => {
+  const q = (s) => document.querySelectorAll(s).length;
+  const typeNames = [...document.querySelectorAll('#anTypes .an-row-name')].map((e) => e.textContent);
+  const projNames = [...document.querySelectorAll('#anProjects .an-row-sub')].map((e) => e.textContent);
+  return {
+    types: q('#anTypes .an-row'),
+    typeHasExe: typeNames.some((s) => s.startsWith('.exe')),
+    typeKinds: q('#anTypes .kind'),
+    restRow: typeNames.some((s) => /other|其他/.test(s)),
+    projects: q('#anProjects .an-row'),
+    projNodeModules: projNames.some((s) => s.includes('node_modules')),
+    projStat: document.getElementById('anProjStat').textContent,
+    projBtnDisabled: document.getElementById('btnProjRemove').disabled,
+    projBadge: document.querySelector('.an-tab[data-antab="projects"]').dataset.badge,
+    changeStat: document.getElementById('anChangeStat').textContent,
+    changesPaneText: document.getElementById('anChanges').textContent.trim(),
+    rowActs: q('#anFolders .row-acts .icon-btn'),
+    fileActs: q('#anFiles .row-acts .icon-btn'),
+    crumbActs: q('.crumbs-bar .icon-btn'),
+    recentShown: !document.getElementById('anRecent').hidden,
+    recentChips: q('#anRecentChips .chip'),
+    revealTitle: document.getElementById('btnAnReveal').title,
+  };
+})()`);
+check('file types listed', panes.types > 0, `${panes.types} rows`);
+check('.exe is among the types (electron.exe lives here)', panes.typeHasExe);
+check('types carry a kind label', panes.typeKinds > 0);
+check('types beyond the cut fold into one row', panes.restRow);
+check('project junk found node_modules', panes.projects > 0 && panes.projNodeModules, panes.projStat);
+check('project remove button disabled with nothing ticked', panes.projBtnDisabled);
+check('projects tab shows a count badge', /^\d+$/.test(panes.projBadge || ''), `badge=${panes.projBadge}`);
+// This is at least the second analysis of this folder in the run (the raw IPC
+// call above wrote a snapshot), so a comparison must exist — even if it says
+// nothing changed.
+check('changes pane compared against the previous run', panes.changeStat.length > 0, panes.changeStat);
+check('changes pane has content', panes.changesPaneText.length > 0);
+check('folder rows carry reveal/copy buttons', panes.rowActs >= 2, `${panes.rowActs} buttons`);
+check('file rows carry reveal/copy buttons', panes.fileActs >= 2);
+check('breadcrumb bar has reveal/copy for the focus', panes.crumbActs === 2);
+check('reveal button has a translated tooltip', panes.revealTitle.length > 0 && !/^an\./.test(panes.revealTitle), panes.revealTitle);
+check('recent roots painted', panes.recentShown && panes.recentChips > 0, `${panes.recentChips} chips`);
+
+// Tick one project folder and make sure the button wakes up with a total —
+// but never click it: this test must not delete the repo's node_modules.
+const tick = await ev(`(() => {
+  const row = document.querySelector('#anProjects .an-row');
+  row.click();
+  const b = document.getElementById('btnProjRemove');
+  const out = { disabled: b.disabled, label: b.textContent };
+  row.click(); // untick
+  out.after = b.disabled;
+  return out;
+})()`);
+check('ticking a project folder enables delete with a size', !tick.disabled && /\d/.test(tick.label), tick.label);
+check('unticking disables it again', tick.after === true);
+
+// Copy via the row action must not drill into the folder.
+const copy = await ev(`(async () => {
+  const before = document.querySelectorAll('#anCrumbs .crumb').length;
+  const b = document.querySelector('#anFolders .icon-btn[data-act="copy"]');
+  b.click();
+  await new Promise((r) => setTimeout(r, 200));
+  return { before, after: document.querySelectorAll('#anCrumbs .crumb').length, flashed: b.classList.contains('did') };
+})()`);
+check('copy-path button does not drill down', copy.before === copy.after);
+check('copy-path button flashes a confirmation', copy.flashed);
 
 console.log('\nsunburst geometry from real data:');
 const segInfo = await ev(`(() => {

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'">
+<title>DiskWarden</title>
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="desktop.css">
+</head>
+<body class="tray-panel">
+  <header><img src="../../assets/ui/brand.svg" alt="">DiskWarden<button class="btn ghost small" data-action="close">×</button></header>
+  <section>
+    <span id="free"></span>
+    <div class="drive-bar"><i id="fill"></i></div>
+    <div class="tray-label" data-key="summary.standard"></div>
+    <strong id="estimate"></strong>
+  </section>
+  <div class="tray-links">
+    <button class="btn ghost small" data-action="rescan" data-key="tray.rescan"></button>
+    <button class="btn ghost small" data-action="ai" data-key="ai.review"></button>
+  </div>
+  <div class="tray-links">
+    <button class="link" data-action="quick-clean" data-key="tray.quickClean"></button>
+    <button class="btn small" data-action="open" data-key="tray.open"></button>
+  </div>
+  <script src="tray.js"></script>
+</body>
+</html>

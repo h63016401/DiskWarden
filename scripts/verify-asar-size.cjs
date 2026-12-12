@@ -23,13 +23,12 @@ app.whenReady().then(async () => {
     if (!cond) fail += 1;
   };
 
-  if (!fs.existsSync(RES)) {
-    console.log('  skip  no dist/win-unpacked — run `npm run dist` first');
-    app.exit(0);
+  const asar = path.join(RES, 'app.asar');
+  if (!fs.existsSync(asar)) {
+    console.error('Missing packaged app.asar. Run npm run dist first.');
+    app.exit(1);
     return;
   }
-
-  const asar = path.join(RES, 'app.asar');
 
   // Ground truth, with archives treated as plain files.
   const had = process.noAsar;

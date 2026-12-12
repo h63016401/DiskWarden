@@ -8,49 +8,29 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="analyze.css">
+<link rel="stylesheet" href="desktop.css">
 </head>
 <body>
 <div class="shell">
 
   <aside class="side">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 512 512" width="24" height="24" aria-hidden="true">
-        <circle cx="256" cy="256" r="132" fill="none" stroke="#2b2d37" stroke-width="30"/>
-        <circle cx="256" cy="256" r="132" fill="none" stroke="#5e6ad2" stroke-width="30"
-                stroke-linecap="round" stroke-dasharray="605 829" transform="rotate(125 256 256)"/>
-        <g stroke="#eceefb" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" fill="none">
-          <path d="M256 150 V 216"/><path d="M218 182 L256 220 L294 182"/>
-          <path d="M256 362 V 296"/><path d="M218 330 L256 292 L294 330"/>
-        </g>
-        <rect x="182" y="244" width="148" height="24" rx="12" fill="#eceefb"/>
-      </svg>
-      <span>DiskWarden</span>
-    </div>
-
+    <div class="brand"><img src="../../assets/ui/brand.svg" alt=""><span>DiskWarden</span></div>
     <nav class="nav" id="nav">
-      <button class="nav-i on" data-view="overview" data-i18n-text="nav.overview">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-        
-      </button>
-      <button class="nav-i" data-view="docker" data-i18n-text="nav.docker">
-        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>
-        
-      </button>
-      <button class="nav-i" data-view="windows" data-i18n-text="nav.windows">
-        <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
-        
-      </button>
-      <button class="nav-i" data-view="analyze" data-i18n-text="nav.analyze">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.4"/><path d="M12 3v5.6M21 12h-5.6M12 21v-5.6M3 12h5.6"/></svg>
-        
-      </button>
-      <button class="nav-i" data-view="settings" data-i18n-text="nav.settings">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2v.2a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.6 1.7 1.7 0 00-1.9.4l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00-1.2-2.9H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1.1 1.7 1.7 0 00-.4-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H10a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V10a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
-        
-      </button>
+      <span class="nav-label" data-i18n="nav.work"></span>
+      <button type="button" class="nav-i on" data-view="overview" data-i18n-title="nav.overview"><i class="glyph" style="--icon:url('../../assets/ui/layout-dashboard.svg')"></i><span data-i18n="nav.overview"></span></button>
+      <span class="nav-label" data-i18n="nav.storage"></span>
+      <button type="button" class="nav-i" data-view="ai" data-i18n-title="nav.ai"><i class="glyph" style="--icon:url('../../assets/ui/sparkles.svg')"></i><span data-i18n="nav.ai"></span></button>
+      <button type="button" class="nav-i" data-view="docker" data-i18n-title="nav.docker"><i class="glyph" style="--icon:url('../../assets/ui/container.svg')"></i><span data-i18n="nav.docker"></span></button>
+      <button type="button" class="nav-i" data-view="windows" data-i18n-title="nav.windows"><i class="glyph" style="--icon:url('../../assets/ui/panels-top-left.svg')"></i><span data-i18n="nav.windows"></span></button>
+      <button type="button" class="nav-i" data-view="dev" data-i18n-title="nav.dev"><i class="glyph" style="--icon:url('../../assets/ui/code-xml.svg')"></i><span data-i18n="nav.dev"></span></button>
+      <span class="nav-label" data-i18n="nav.insights"></span>
+      <button type="button" class="nav-i" data-view="analyze" data-i18n-title="nav.analyze"><i class="glyph" style="--icon:url('../../assets/ui/chart-pie.svg')"></i><span data-i18n="nav.analyze"></span></button>
+      <button type="button" class="nav-i" data-view="history" data-i18n-title="nav.history"><i class="glyph" style="--icon:url('../../assets/ui/activity.svg')"></i><span data-i18n="nav.history"></span></button>
+      <button type="button" class="nav-i" data-view="settings" data-i18n-title="nav.settings"><i class="glyph" style="--icon:url('../../assets/ui/settings2.svg')"></i><span data-i18n="nav.settings"></span></button>
     </nav>
 
     <div class="side-foot">
+      <button class="update-pill" id="updatePill" hidden></button>
       <div class="drive" id="driveBox">
         <div class="drive-top"><span id="driveLetter">C:</span><span id="drivePct" class="mono">—</span></div>
         <div class="drive-bar"><i id="driveFill" style="width:0%"></i></div>
@@ -60,32 +40,67 @@
   </aside>
 
   <main class="main">
+    <div id="updateBar" role="status" hidden>
+      <i class="glyph" style="--icon:url('../../assets/ui/arrow-down.svg')"></i>
+      <span class="sp" id="updateMessage"></span>
+      <button class="link" id="releaseNotes" data-i18n="update.manual"></button>
+      <button class="btn small" id="updateNow" data-i18n="update.action"></button>
+      <progress id="updateProgress" max="100" hidden></progress>
+    </div>
     <!-- ===================== OVERVIEW / LISTS ===================== -->
+    <div class="banner" id="banner" role="status" hidden></div>
+    <div class="scan-status" id="scanStatus" hidden role="status">
+      <span class="spinner"></span><span id="scanMessage"></span><span class="sp"></span>
+      <button class="btn small ghost" id="stopScan" data-i18n="an.cancel"></button>
+    </div>
     <section class="view on" id="view-overview">
       <header class="head">
         <div>
-          <div class="head-l" data-i18n="head.reclaimable">可回收空間</div>
-          <div class="head-v mono" id="kpiTotal">—</div>
+          <h1 id="sectionName" data-i18n="nav.overview"></h1>
           <div class="head-s" id="kpiSub"></div>
         </div>
         <div class="head-acts">
-          <button class="btn ghost" id="btnRescan"></button>
-          <button class="btn" id="btnClean" disabled></button>
+          <button class="btn ghost icon-only" id="themeFlip" data-i18n-title="set.theme"><i class="glyph" style="--icon:url('../../assets/ui/sun.svg')"></i></button>
+          <button class="btn" id="btnRescan"></button>
         </div>
       </header>
-
-      <div class="cards" id="cards"></div>
-
-      <div class="trend" id="trendBox" hidden>
-        <div class="trend-head">
-          <span data-i18n="trend.title"></span>
-          <span class="mono" id="trendStat"></span>
+      <div id="dashboard">
+        <div class="hero-grid">
+          <div class="surface composition">
+            <div class="section-heading"><h2 data-i18n="summary.estimate"></h2><button class="link" data-goto="analyze" data-i18n="summary.explore"></button></div>
+            <div class="composition-body">
+              <div class="donut">
+                <svg id="diskRing" viewBox="0 0 240 240" aria-hidden="true"></svg>
+                <div class="ring-label"><span id="ringLabel" data-i18n="summary.total"></span><strong id="kpiTotal" class="head-v">—</strong><small id="ringCount"></small></div>
+              </div>
+              <div id="legend"></div>
+            </div>
+          </div>
+          <div class="surface trend-card">
+            <div class="section-heading"><h2 data-i18n="trend.title"></h2><button class="link" data-goto="history" data-i18n="summary.days"></button></div>
+            <div class="trend-readout"><strong id="freeNow">—</strong><span id="trendDelta"></span></div>
+            <div class="trend" id="trendBox" hidden>
+              <svg class="trend-svg" id="trendSvg" viewBox="0 0 600 140" preserveAspectRatio="none"></svg>
+              <div id="trendStat" class="trend-stat"></div>
+            </div>
+            <div class="trend-start" id="trendStart" data-i18n="summary.collect"></div>
+          </div>
         </div>
-        <svg class="trend-svg" id="trendSvg" viewBox="0 0 600 90" preserveAspectRatio="none"></svg>
+        <div class="surface sources">
+          <div class="section-heading"><h2 data-i18n="summary.sources"></h2>
+            <div class="head-acts"><button class="link" id="toggleList" aria-expanded="false" data-i18n="summary.all"></button>
+            <button class="btn ghost small" data-goto="ai" data-i18n="ai.review"></button></div>
+          </div>
+          <div class="source-grid source-head">
+            <span data-i18n="summary.category"></span><span data-i18n="summary.share"></span>
+            <span data-i18n="summary.measured"></span><span data-i18n="summary.estimate"></span><span></span>
+          </div>
+          <div id="sources"></div>
+        </div>
       </div>
-
-      <div class="banner" id="banner" hidden></div>
-
+      <div id="reviewList" hidden>
+        <div class="cards" id="cards"></div>
+        <div class="section-heading"><h2 data-i18n="summary.review"></h2><button class="btn" id="btnClean" disabled></button></div>
       <div class="listwrap">
         <div class="list-head">
           <label class="chk-l"><span class="chk" id="chkAll" role="checkbox" tabindex="0"></span></label>
@@ -101,6 +116,45 @@
         <button class="btn small ghost" id="btnSelSafe" data-i18n="btn.selSafe"></button>
         <button class="btn small ghost" id="btnSelNone" data-i18n="btn.selNone"></button>
       </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-ai">
+      <header class="head">
+        <div><h1 data-i18n="nav.ai"></h1><div class="head-s" data-i18n="ai.local"></div></div>
+        <div class="head-acts"><button class="btn ghost" id="aiFolders" data-i18n="ai.scope"></button><button class="btn" id="aiRescan" data-i18n="btn.rescan"></button></div>
+      </header>
+      <div id="aiStats" class="metrics surface"></div>
+      <div class="section-heading ai-filters">
+        <div id="aiTabs" class="segmented">
+          <button data-ai-tab="tools" data-i18n="ai.tools"></button>
+          <button data-ai-tab="models" data-i18n="ai.models"></button>
+          <button data-ai-tab="projects" data-i18n="ai.projects"></button>
+          <button data-ai-tab="duplicates" data-i18n="ai.duplicates"></button>
+        </div>
+        <button class="btn ghost small" id="aiFilter"></button>
+      </div>
+      <div id="aiIssues" class="notice" hidden></div>
+      <div class="surface ai-table">
+        <div class="section-heading"><h2 id="aiGroup"></h2><button class="link" id="aiSelect" data-i18n="btn.selSafe"></button></div>
+        <div id="aiHead" class="ai-grid table-head">
+          <span></span><span data-i18n="ai.name"></span><span data-i18n="summary.measured"></span>
+          <span data-i18n="ai.modified"></span><span data-i18n="list.risk"></span><span data-i18n="ai.details"></span>
+        </div>
+        <div id="aiRows"></div>
+        <div id="aiActions" class="ai-actions"><span id="aiSelected" aria-live="polite"></span>
+          <button class="link" id="aiClear" data-i18n="btn.selNone"></button>
+          <button class="btn" id="aiClean" disabled data-i18n="ai.confirm"></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-history">
+      <header class="head"><div><h1 data-i18n="nav.history"></h1><div class="head-s" data-i18n="summary.days"></div></div>
+        <button class="btn ghost" data-goto="analyze" data-i18n="summary.explore"></button></header>
+      <div id="historyStats" class="metrics surface"></div>
+      <div id="historyChart" class="surface"></div>
+      <div class="history-grid"><div id="logArea"></div><div id="growth" class="surface"></div></div>
     </section>
 
     <!-- ===================== ANALYZE ===================== -->
@@ -118,6 +172,11 @@
         </div>
       </header>
 
+      <div class="an-recent" id="anRecent" hidden>
+        <span class="an-recent-l" data-i18n="an.recent"></span>
+        <div class="an-recent-chips" id="anRecentChips"></div>
+      </div>
+
       <div class="an-live" id="anLive" hidden>
         <div class="an-live-top">
           <span class="spinner"></span>
@@ -132,9 +191,23 @@
         <p data-i18n="an.emptyHint"></p>
       </div>
 
+      <div class="segmented chart-picker" id="chartPicker" hidden>
+        <button id="mapRing" class="active" data-i18n="map.ring"></button>
+        <button id="mapTree" data-i18n="map.tree"></button>
+      </div>
       <div class="an-grid" id="anGrid" hidden>
         <div class="an-chart">
-          <div class="crumbs" id="anCrumbs"></div>
+          <div class="crumbs-bar">
+            <div class="crumbs" id="anCrumbs"></div>
+            <div class="row-acts always">
+              <button class="icon-btn" id="btnAnReveal" data-i18n-title="an.reveal">
+                <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              </button>
+              <button class="icon-btn" id="btnAnCopy" data-i18n-title="an.copyPath">
+                <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>
+              </button>
+            </div>
+          </div>
           <div class="sun-wrap" id="sunWrap">
             <div class="sun-center" id="sunCenter">
               <div class="sun-c-name" id="sunCName"></div>
@@ -148,11 +221,27 @@
           <div class="an-tabs">
             <button class="an-tab on" data-antab="folders" data-i18n="an.tab.folders"></button>
             <button class="an-tab" data-antab="files" data-i18n="an.tab.files"></button>
+            <button class="an-tab" data-antab="types" data-i18n="an.tab.types"></button>
+            <button class="an-tab" data-antab="projects" data-i18n="an.tab.projects"></button>
+            <button class="an-tab" data-antab="changes" data-i18n="an.tab.changes"></button>
             <button class="an-tab" data-antab="dupes" data-i18n="an.tab.dupes"></button>
           </div>
 
           <div class="an-pane on" id="anPane-folders"><div class="an-list" id="anFolders"></div></div>
           <div class="an-pane" id="anPane-files"><div class="an-list" id="anFiles"></div></div>
+          <div class="an-pane" id="anPane-types"><div class="an-list" id="anTypes"></div></div>
+          <div class="an-pane" id="anPane-projects">
+            <div class="an-dup-head">
+              <span id="anProjStat" class="mono"></span>
+              <span class="sp"></span>
+              <button class="btn small danger" id="btnProjRemove" disabled data-i18n="an.proj.remove"></button>
+            </div>
+            <div class="an-list" id="anProjects"></div>
+          </div>
+          <div class="an-pane" id="anPane-changes">
+            <div class="an-dup-head"><span id="anChangeStat"></span></div>
+            <div class="an-list" id="anChanges"></div>
+          </div>
           <div class="an-pane" id="anPane-dupes">
             <div class="an-dup-head">
               <button class="btn small" id="btnFindDupes" data-i18n="an.findDupes"></button>
@@ -176,6 +265,9 @@
       <header class="head"><div><div class="head-l" data-i18n="set.title">設定</div>
         <div class="head-s" data-i18n="set.sub">變更會立即套用</div></div></header>
       <div class="setgrid">
+        <label class="setrow"><span><b data-i18n="set.motion"></b><i data-i18n="set.motionHint"></i></span><input type="checkbox" id="setMotion"></label>
+        <div class="setrow setrow-static"><span><b data-i18n="ai.scope"></b><i data-i18n="ai.manual"></i></span>
+          <button class="btn ghost small" id="setFolders" data-i18n="ai.manage"></button></div>
         <label class="setrow"><span><b data-i18n="set.lang"></b><i data-i18n="set.lang.sub"></i></span>
           <select id="setLang" class="sel"></select></label>
         <label class="setrow"><span><b data-i18n="set.theme"></b><i data-i18n="set.theme.sub"></i></span>
@@ -198,7 +290,21 @@
           <input type="number" id="setFree" min="1" max="90" class="num"></label>
         <label class="setrow"><span><b data-i18n="set.sched"></b><i data-i18n="set.sched.sub"></i></span>
           <input type="checkbox" id="setSched"></label>
+        <label class="setrow"><span><b data-i18n="set.updates"></b><i data-i18n="set.updates.sub"></i></span>
+          <input type="checkbox" id="setUpdates"></label>
+        <div class="setrow setrow-static"><span><b data-i18n="set.version"></b><i id="setVersionText"></i></span>
+          <button class="btn ghost small" id="btnCheckUpdate" data-i18n="set.checkNow"></button></div>
       </div>
+
+      <div class="cleanlog" id="cleanLog" hidden>
+        <div class="cleanlog-head">
+          <span data-i18n="hist.title"></span>
+          <span class="mono" id="histTotal"></span>
+        </div>
+        <div class="cleanlog-sum" id="histSum"></div>
+        <div class="cleanlog-list" id="histList"></div>
+      </div>
+
       <div class="setfoot">
         <button class="btn ghost small" id="btnLogs" data-i18n="btn.openData"></button>
       </div>
@@ -206,10 +312,30 @@
   </main>
 </div>
 
+<dialog id="scanDialog" class="panel" aria-labelledby="scanTitle">
+  <div class="job-title"><img src="../../assets/ui/brand.svg" alt="">DiskWarden</div>
+  <div class="job-main">
+    <div class="job-dial">
+      <svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="50"/><circle id="scanArc" cx="55" cy="55" r="50" pathLength="100"/></svg>
+      <strong id="stageCount"></strong>
+    </div>
+    <div><h2 id="scanTitle" data-i18n="btn.rescanning"></h2><p id="stageCaption"></p></div>
+  </div>
+  <div class="drive-bar bar-indet"></div>
+  <div id="scanStages"></div>
+  <div class="job-actions"><span data-i18n="scan.readOnly"></span>
+    <button class="btn ghost small" id="hideScan" data-i18n="scan.background"></button>
+  </div>
+</dialog>
 <!-- ===================== PROGRESS OVERLAY ===================== -->
 <div class="overlay" id="overlay" hidden>
   <div class="panel">
     <div class="p-title" id="pTitle"></div>
+    <div class="job-dial" id="cleanDial" hidden>
+      <svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="50"/><circle id="cleanArc" cx="55" cy="55" r="50" pathLength="100"/></svg>
+      <strong id="cleanCount"></strong>
+    </div>
+    <div id="pResult" hidden></div>
     <div class="p-bar" id="pBar"><i id="pFill" style="width:0%"></i></div>
     <div class="p-live" id="pLive" hidden>
       <span class="spinner"></span>
@@ -224,7 +350,7 @@
 
 <!-- ===================== CONFIRM DIALOG ===================== -->
 <div class="overlay" id="confirm" hidden>
-  <div class="panel">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="cTitle">
     <div class="p-title" id="cTitle"></div>
     <div class="c-body" id="cBody"></div>
     <div class="p-acts">
@@ -234,6 +360,12 @@
   </div>
 </div>
 
+<dialog id="inspector" aria-labelledby="drawerTitle"><div class="section-heading">
+  <h2 id="drawerTitle"></h2><button id="drawerClose" class="btn ghost icon-only" data-i18n-title="btn.done">×</button></div>
+  <div id="drawerBody"></div>
+</dialog>
+<script src="desktop.js"></script>
+<script src="ai.js"></script>
 <script src="sunburst.js"></script>
 <script src="analyze.js"></script>
 <script src="app.js"></script>

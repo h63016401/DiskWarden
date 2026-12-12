@@ -79,19 +79,16 @@ async function dirBytes(dir) {
   return total;
 }
 
-// Maps a scanner item id to the exact directory it is allowed to clear.
-const DIR_ACTIONS = {
-  'win.temp.user': { dir: '%LOCALAPPDATA%\\Temp' },
-  'win.temp.system': { dir: '%SystemRoot%\\Temp' },
-  'win.update': { dir: '%SystemRoot%\\SoftwareDistribution\\Download', admin: true },
-  'win.delivery': { dir: '%SystemRoot%\\SoftwareDistribution\\DeliveryOptimization', admin: true },
-  'win.thumbs': { dir: '%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer', filter: /^(thumbcache|iconcache).*\.db$/i },
-  'win.crashdump': { dir: '%LOCALAPPDATA%\\CrashDumps' },
-  'win.werreports': { dir: '%PROGRAMDATA%\\Microsoft\\Windows\\WER' },
-  'win.prefetch': { dir: '%SystemRoot%\\Prefetch', admin: true },
-  'browser.chrome': { dir: '%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Cache' },
-  'browser.edge': { dir: '%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Cache' },
-};
+// Maps a scanner item id to the exact directories it is allowed to clear.
+// Derived from the scanner's own target table so the two can never drift: a
+// directory is cleanable here if and only if it is measured there. Elevated
+// targets are left out on purpose — those go through runElevatedWindows().
+const { WIN_TARGETS } = require('./scanner');
+const DIR_ACTIONS = Object.fromEntries(
+  WIN_TARGETS
+    .filter((t) => (t.dir || t.dirs) && !t.needsAdmin)
+    .map((t) => [t.id, { dirs: t.dirs || [t.dir], filter: t.filter || null }])
+);
 
 /**
  * Execute one cleanup item.
@@ -125,11 +122,31 @@ async function runItem(item, log) {
     return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker volume prune -a' };
   }
 
+  // One image, by id. No -f: if a container has started using it since the
+  // scan, Docker refuses and the row reports that instead of orphaning the
+  // container's image.
+  if (id.startsWith('docker.image:')) {
+    const imageId = id.slice('docker.image:'.length);
+    if (!/^[0-9a-f]{6,64}$/i.test(imageId)) return { ok: false, freed: 0, noteKey: 'clean.unknown', noteVars: { id } };
+    const r = await docker(['rmi', imageId], { timeout: 300000 });
+    const ok = Boolean(r && !r.failed);
+    return ok
+      ? { ok, freed: item.size || 0, note: `docker rmi ${imageId}` }
+      : { ok, freed: 0, note: ((r && (r.stderr || r.stdout)) || 'docker rmi failed').trim().split('\n')[0] };
+  }
+
   // ---- Windows directories ------------------------------------------------
   if (DIR_ACTIONS[id]) {
     const spec = DIR_ACTIONS[id];
-    const dir = expand(spec.dir);
-    const { freed, removed, skipped } = await emptyDir(dir, { filter: spec.filter || null });
+    let freed = 0;
+    let removed = 0;
+    let skipped = 0;
+    for (const d of spec.dirs.map(expand)) {
+      const r = await emptyDir(d, { filter: spec.filter });
+      freed += r.freed;
+      removed += r.removed;
+      skipped += r.skipped;
+    }
     return {
       ok: true,
       freed,

@@ -6,7 +6,8 @@ import { join } from 'node:path';
 
 const PORT = Number(process.env.DW_CDP_PORT || 9555);
 const LANG = process.env.DW_LANG || 'zh-TW';
-const OUT = LANG === 'en' ? join('docs', 'img', 'en') : join('docs', 'img');
+// Real scans can reveal private paths. Only the fixture renderer writes docs/img.
+const OUT = join('dist', 'local-screens', LANG === 'en' ? 'en' : 'zh-TW');
 mkdirSync(OUT, { recursive: true });
 
 const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
@@ -70,6 +71,10 @@ for (let i = 0; i < 80; i += 1) {
 }
 await wait(700);
 await shot('duplicates');
+
+// The pinned language is persisted; restore the system default on the way out.
+await ev(`(async()=>{const s=document.getElementById('setLang');s.value='system';s.dispatchEvent(new Event('change'));})()`);
+await wait(600);
 
 ws.close();
 process.exit(0);

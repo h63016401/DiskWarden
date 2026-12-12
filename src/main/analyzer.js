@@ -37,6 +37,49 @@ function shouldSkip(full, name) {
   return SKIP_FULL.some((re) => re.test(full));
 }
 
+// Directories a project regenerates from a manifest: delete them and the next
+// install/build brings them back. The same kind of space as Docker's build
+// cache, just scattered across every project the user ever cloned.
+const PROJECT_JUNK = new Map([
+  ['node_modules', 'node'],
+  ['.venv', 'python'], ['venv', 'python'], ['__pycache__', 'python'],
+  ['.pytest_cache', 'python'], ['.mypy_cache', 'python'], ['.tox', 'python'], ['.ruff_cache', 'python'],
+  ['.next', 'web'], ['.nuxt', 'web'], ['.turbo', 'web'], ['.parcel-cache', 'web'], ['.angular', 'web'],
+  ['bower_components', 'web'],
+  ['.gradle', 'jvm'],
+  ['.terraform', 'infra'],
+]);
+// `target` is Rust's and Maven's output dir but also a perfectly ordinary
+// folder name, so it only counts when the manifest sits next to it.
+const TARGET_MANIFESTS = new Map([['Cargo.toml', 'rust'], ['pom.xml', 'jvm']]);
+
+function projectKind(name, siblingNames) {
+  const k = PROJECT_JUNK.get(name);
+  if (k) return k;
+  if (name === 'target') {
+    for (const [manifest, kind] of TARGET_MANIFESTS) if (siblingNames.has(manifest)) return kind;
+  }
+  return null;
+}
+
+// Coarse buckets for the extension breakdown, so ".mkv" and ".mp4" read as
+// one kind of thing at a glance.
+const EXT_KIND = {
+  video: ['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.ts', '.mpg', '.mpeg'],
+  image: ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.heic', '.tif', '.tiff', '.raw', '.cr2', '.nef', '.psd', '.svg'],
+  audio: ['.mp3', '.flac', '.wav', '.aac', '.m4a', '.ogg', '.wma'],
+  archive: ['.zip', '.7z', '.rar', '.gz', '.tgz', '.tar', '.bz2', '.xz', '.zst', '.cab'],
+  disk: ['.iso', '.img', '.vhd', '.vhdx', '.vmdk', '.qcow2', '.vdi', '.wim', '.esd'],
+  package: ['.msi', '.exe', '.appx', '.msix', '.nupkg', '.whl', '.jar', '.deb', '.rpm', '.apk', '.dmg', '.asar'],
+  document: ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.txt', '.md', '.epub'],
+  code: ['.js', '.ts', '.tsx', '.jsx', '.py', '.java', '.c', '.cpp', '.h', '.cs', '.go', '.rs', '.rb', '.php', '.json', '.html', '.css', '.vue', '.map'],
+  database: ['.db', '.sqlite', '.sqlite3', '.mdf', '.ldf', '.ibd', '.frm', '.bak'],
+  log: ['.log', '.dmp', '.etl', '.evtx'],
+  binary: ['.dll', '.so', '.lib', '.pdb', '.obj', '.o', '.node', '.pyd', '.bin', '.dat', '.pak'],
+};
+const EXT_TO_KIND = new Map();
+for (const [kind, exts] of Object.entries(EXT_KIND)) for (const e of exts) EXT_TO_KIND.set(e, kind);
+
 /** Cancellation token shared with the caller. */
 class Cancel {
   constructor() {
@@ -50,16 +93,22 @@ class Cancel {
 /**
  * Walk a tree, collecting a size tree plus the largest files.
  *
+ * The whole tree is kept, not just the first few levels. An earlier version
+ * folded everything below level 4 into its ancestor to keep the result small,
+ * and the effect in the UI was that drilling into a fourth-level folder showed
+ * "no subfolders" for a folder that plainly had them. Measured on
+ * AppData\Local (160k dirs): the full tree costs ~48 MB of heap in the main
+ * process, which is fine to hold; what is NOT fine is shipping it over IPC
+ * (~27 MB serialised) or keeping a copy in the renderer. So the walk keeps
+ * everything, and prune() cuts a view of the right depth for each request.
+ *
  * @param {string} root       directory to walk
  * @param {object} opts
- * @param {number} opts.depth      tree depth to keep (deeper dirs still counted,
- *                                 just folded into their ancestor)
  * @param {number} opts.topFiles   how many large files to track
  * @param {Cancel} opts.cancel     cancellation token
  * @param {function} opts.onProgress called with {files, dirs, bytes, current}
  */
 async function analyze(root, opts = {}) {
-  const depth = opts.depth ?? 4;
   const topN = opts.topFiles ?? 200;
   const cancel = opts.cancel || new Cancel();
   const onProgress = opts.onProgress;
@@ -88,6 +137,13 @@ async function analyze(root, opts = {}) {
   // size cannot be duplicates, so only collisions ever need hashing.
   const bySize = new Map();
 
+  // ext -> {size, count}: the "what kind of files" breakdown, free with the walk.
+  const byExt = new Map();
+
+  // Regenerable project directories, outermost only — a node_modules inside
+  // another node_modules is already counted by its parent.
+  const projects = [];
+
   const makeNode = (name, full) => ({
     name,
     path: full,
@@ -98,7 +154,7 @@ async function analyze(root, opts = {}) {
 
   const rootNode = makeNode(path.basename(root) || root, root);
 
-  async function walk(dir, node, level) {
+  async function walk(dir, node, inProject) {
     if (cancel.cancelled) return;
 
     let entries;
@@ -109,6 +165,10 @@ async function analyze(root, opts = {}) {
     }
     dirs += 1;
 
+    // Only built when a `target` dir is present: that is the one case where
+    // the sibling list decides anything.
+    let siblingNames = null;
+
     for (const e of entries) {
       if (cancel.cancelled) return;
       const full = path.join(dir, e.name);
@@ -117,14 +177,27 @@ async function analyze(root, opts = {}) {
 
       if (e.isDirectory()) {
         if (shouldSkip(full, e.name)) continue;
-        // Below the kept depth we still need the bytes, so walk into a
-        // throwaway node and fold its total into the parent.
-        const keep = level < depth;
         const child = makeNode(e.name, full);
-        await walk(full, child, level + 1);
+
+        let kind = null;
+        if (!inProject) {
+          if (e.name === 'target' && !siblingNames) siblingNames = new Set(entries.map((x) => x.name));
+          kind = projectKind(e.name, siblingNames || new Set());
+        }
+
+        await walk(full, child, inProject || Boolean(kind));
         node.size += child.size;
         node.files += child.files;
-        if (keep && child.size > 0) node.children.push(child);
+        // Empty directories carry no information for a size report.
+        if (child.size > 0) node.children.push(child);
+
+        if (kind && child.size > 0) {
+          let mtime = 0;
+          try {
+            mtime = (await fsp.stat(full)).mtimeMs;
+          } catch { /* fine: shown as unknown age */ }
+          projects.push({ path: full, project: dir, kind, size: child.size, files: child.files, mtime });
+        }
       } else if (e.isFile()) {
         let st;
         try {
@@ -137,6 +210,15 @@ async function analyze(root, opts = {}) {
         node.files += 1;
         files += 1;
         bytes += sz;
+
+        const ext = path.extname(e.name).toLowerCase();
+        const slot = byExt.get(ext);
+        if (slot) {
+          slot.size += sz;
+          slot.count += 1;
+        } else {
+          byExt.set(ext, { size: sz, count: 1 });
+        }
 
         if (sz > smallestKept || largest.length < topN) {
           const rec = { path: full, size: sz, mtime: st.mtimeMs };
@@ -165,7 +247,7 @@ async function analyze(root, opts = {}) {
   }
 
   try {
-    await walk(root, rootNode, 0);
+    await walk(root, rootNode, false);
   } finally {
     // Restore, or the rest of the app loses its ability to read from inside
     // its own archive.
@@ -179,12 +261,141 @@ async function analyze(root, opts = {}) {
   };
   sortTree(rootNode);
 
+  // Top extensions by size; everything past the cut is folded into one row so
+  // the shares still add up to the total.
+  const EXT_KEEP = 40;
+  const exts = [...byExt.entries()]
+    .map(([ext, v]) => ({ ext: ext || '', kind: EXT_TO_KIND.get(ext) || 'other', size: v.size, count: v.count }))
+    .sort((a, b) => b.size - a.size);
+  const extensions = exts.slice(0, EXT_KEEP);
+  const rest = exts.slice(EXT_KEEP);
+  if (rest.length) {
+    extensions.push({
+      ext: null,
+      kind: 'rest',
+      size: rest.reduce((a, b) => a + b.size, 0),
+      count: rest.reduce((a, b) => a + b.count, 0),
+      kinds: rest.length,
+    });
+  }
+
+  projects.sort((a, b) => b.size - a.size);
+
   return {
     root: rootNode,
     largest: largest.slice(0, topN),
     sizeGroups: [...bySize.entries()].filter(([, v]) => v.length > 1),
+    extensions,
+    projects: projects.slice(0, 500),
     stats: { files, dirs, bytes, ms: Date.now() - started, cancelled: cancel.cancelled },
   };
+}
+
+/**
+ * What changed between two analyses of the same root. Both sides are pruned
+ * trees (see prune); comparison runs over the levels they share.
+ *
+ * Returns the folders whose size moved the most, with `status` telling the UI
+ * whether a folder is new, gone or merely grew/shrank, plus a path->delta map
+ * so the folder list can annotate rows in place.
+ */
+function diffTrees(prevRoot, curRoot, { depth = 2, limit = 40 } = {}) {
+  const changes = [];
+  const deltaByPath = {};
+
+  const index = (node, level, into) => {
+    if (level > depth) return;
+    into.set(node.path, node);
+    for (const c of node.children || []) index(c, level + 1, into);
+  };
+  const prev = new Map();
+  const cur = new Map();
+  index(prevRoot, 0, prev);
+  index(curRoot, 0, cur);
+
+  for (const [p, n] of cur) {
+    const old = prev.get(p);
+    const delta = n.size - (old ? old.size : 0);
+    deltaByPath[p] = delta;
+    if (p === curRoot.path) continue;
+    if (delta !== 0) {
+      changes.push({ path: p, name: n.name, size: n.size, prevSize: old ? old.size : 0, delta, status: old ? 'changed' : 'new' });
+    }
+  }
+  for (const [p, n] of prev) {
+    if (cur.has(p) || p === prevRoot.path) continue;
+    deltaByPath[p] = -n.size;
+    changes.push({ path: p, name: n.name, size: 0, prevSize: n.size, delta: -n.size, status: 'gone' });
+  }
+
+  // A child's change is already inside its parent's. Listing both would show
+  // the same bytes twice, so drop a row whose parent is in the list with a
+  // delta of the same sign and at least as large.
+  const byPath = new Map(changes.map((c) => [c.path, c]));
+  const parentOf = (p) => {
+    const i = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
+    return i > 0 ? p.slice(0, i) : null;
+  };
+  const top = changes.filter((c) => {
+    const par = byPath.get(parentOf(c.path));
+    if (!par) return true;
+    const sameSign = Math.sign(par.delta) === Math.sign(c.delta);
+    // Keep the child when it explains most of the parent's change: the deeper
+    // row is the more useful one in that case.
+    return !(sameSign && Math.abs(par.delta) > Math.abs(c.delta) * 1.5);
+  });
+  top.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+
+  return {
+    total: curRoot.size - prevRoot.size,
+    changes: top.slice(0, limit),
+    deltaByPath,
+  };
+}
+
+/**
+ * Copy of a subtree cut to `depth` levels of children.
+ *
+ * A node whose children were cut off is marked `more: true`, so the UI can
+ * tell "leaf" from "not loaded yet" and ask for the rest when someone drills
+ * in. Without the marker the two look the same, which is exactly the bug
+ * this replaced.
+ */
+function prune(node, depth) {
+  const out = {
+    name: node.name,
+    path: node.path,
+    size: node.size,
+    files: node.files,
+    children: [],
+    more: false,
+  };
+  if (!node.children.length) return out;
+  if (depth <= 0) {
+    out.more = true;
+    return out;
+  }
+  out.children = node.children.map((c) => prune(c, depth - 1));
+  return out;
+}
+
+/**
+ * Locate a node by the exact path the tree handed out. Descends by prefix
+ * rather than searching every node: on a whole-drive tree that is a handful
+ * of comparisons per level instead of half a million.
+ */
+function findNode(root, target) {
+  if (!root || typeof target !== 'string') return null;
+  let n = root;
+  while (n && n.path !== target) {
+    const next = n.children.find((c) => {
+      if (c.path === target) return true;
+      const sep = c.path.endsWith(path.sep) ? '' : path.sep;
+      return target.startsWith(c.path + sep);
+    });
+    n = next || null;
+  }
+  return n;
 }
 
 /**
@@ -301,4 +512,4 @@ async function listDrives() {
   return out;
 }
 
-module.exports = { analyze, findDuplicates, listDrives, Cancel };
+module.exports = { analyze, prune, findNode, diffTrees, findDuplicates, listDrives, Cancel };

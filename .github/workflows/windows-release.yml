@@ -38,17 +38,20 @@ jobs:
         run: node --test .github/scripts/release.test.mjs
       - run: npm run verify:compact
       - run: npm run verify:sunburst
-      - run: npm run verify:catalogue --if-present
-      - run: npm run verify:ai --if-present
-      - run: npm run verify:updates --if-present
-      # The workstation-only prepare-build script needs a legacy 7za.exe.
-      # Hosted Windows runners use electron-builder's built-in tool download.
-      - run: npm run icons
+      - run: npm run verify:catalogue
+      # An 8.3 alias in TEMP would look like a redirected directory to the AI path checks.
+      - run: npm run verify:ai
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - run: npm run verify:updates
       - name: Build NSIS installer without publishing
-        run: .\node_modules\.bin\electron-builder.cmd --win --x64 --publish never
-      - run: npm run verify:asar
-      - name: Test the isolated desktop when available
-        run: npm run verify:desktop --if-present
+        run: npm run dist
+      - name: Test the packaged desktop in an isolated profile
+        run: npm run verify:dist
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - name: Check installer and packaged sources, then calculate SHA-256
         run: node .github/scripts/package.mjs
       - name: Store installer, checksums and update metadata

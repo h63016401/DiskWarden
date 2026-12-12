@@ -1,24 +1,31 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, shell, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, shell, dialog, nativeTheme, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
 const scanner = require('./scanner');
 const cleaner = require('./cleaner');
 const analyzer = require('./analyzer');
-const { bytes } = require('./util');
+const { bytes, expand } = require('./util');
 const { LANGUAGES, resolveSystemLocale, translate, CATALOGUES } = require('../shared/i18n');
 
 const IS_DEV = process.argv.includes('--dev');
+const TEST_PROFILE = !app.isPackaged && process.env.DW_TEST_PROFILE;
+if (TEST_PROFILE) app.setPath('userData', TEST_PROFILE);
 const ROOT = path.join(__dirname, '..', '..');
 const USER_DIR = app.getPath('userData');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const HISTORY_FILE = path.join(USER_DIR, 'history.json');
+const CLEANS_FILE = path.join(USER_DIR, 'cleans.json');
+const SNAPSHOT_DIR = path.join(USER_DIR, 'snapshots');
+const { createUpdates } = require('./updates');
 
 let win = null;
 let tray = null;
+let popup = null;
 let quitting = false;
 let lastScan = null;
 let sampleTimer = null;
@@ -28,12 +35,18 @@ const DEFAULTS = {
   language: 'system',
   // Same contract for appearance: 'system' | 'dark' | 'light'.
   theme: 'system',
+  reduceMotion: false,
   autoLaunch: true,
   startMinimized: true,
   sampleMinutes: 30,
   notifyBuildCacheGB: 20,
   notifyFreePercent: 15,
   notificationsEnabled: true,
+  // Ask GitHub for the latest release once a day; a tray app nobody reopens
+  // otherwise never learns there is a newer build.
+  checkUpdates: true,
+  // Folders analysed recently, newest first, for one-click re-analysis.
+  recentRoots: [],
 };
 
 /** The language actually in use right now. */
@@ -102,6 +115,78 @@ async function pushHistory(entry) {
   await fsp.mkdir(USER_DIR, { recursive: true });
   await fsp.writeFile(HISTORY_FILE, JSON.stringify(trimmed), 'utf8');
   return trimmed;
+}
+
+// ------------------------------------------------------------ clean log --
+
+// Every byte this app frees is recorded here, whichever path freed it: the
+// cleanup dialog, compaction, the analyser's recycle-bin button, the weekly
+// task. The settings page sums it so a tray app that mostly works unseen can
+// show what it has actually done.
+async function readCleans() {
+  try {
+    const j = JSON.parse(await fsp.readFile(CLEANS_FILE, 'utf8'));
+    return Array.isArray(j) ? j : [];
+  } catch {
+    return [];
+  }
+}
+
+async function recordClean({ source, freed, items }) {
+  if (!(Number(freed) > 0) && !(Number(items) > 0)) return;
+  const all = await readCleans();
+  all.push({ at: Date.now(), source, freed: Number(freed) || 0, items: Number(items) || 0 });
+  await fsp.mkdir(USER_DIR, { recursive: true });
+  await fsp.writeFile(CLEANS_FILE, JSON.stringify(all.slice(-2000)), 'utf8');
+}
+
+// -------------------------------------------------------------- snapshots --
+
+// The previous analysis of each root, two levels deep, so the next one can say
+// which folders grew. Keyed by a hash of the path: a path makes a poor file
+// name and a long one overruns MAX_PATH once the user data dir is added.
+const snapshotFile = (root) =>
+  path.join(SNAPSHOT_DIR, `${crypto.createHash('sha1').update(String(root).toLowerCase()).digest('hex').slice(0, 20)}.json`);
+
+async function readSnapshot(root) {
+  try {
+    const j = JSON.parse(await fsp.readFile(snapshotFile(root), 'utf8'));
+    return j && j.root ? j : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSnapshot(root, tree) {
+  await fsp.mkdir(SNAPSHOT_DIR, { recursive: true });
+  await fsp.writeFile(snapshotFile(root), JSON.stringify({ at: Date.now(), path: root, root: tree }), 'utf8');
+}
+
+// ---------------------------------------------------------------- updates --
+
+let lastUpdateNotification;
+let activeWrites = 0;
+const updates = createUpdates({
+  current: app.getVersion(),
+  installed: app.isPackaged && process.platform==='win32',
+  isBusy: () => busy || !!analysisCancel || activeWrites>0 || aiRunning(),
+  onStatus: info => {
+    if (win && !win.isDestroyed()) win.webContents.send('update-available', info);
+    if (TEST_PROFILE || info.phase!=='available' || lastUpdateNotification===info.latest ||
+        (win?.isVisible() && !win.isMinimized()) || !settings.notificationsEnabled || !Notification.isSupported()) return;
+    lastUpdateNotification=info.latest;
+    const note = new Notification({title:'DiskWarden', body:t('update.pill',{v:info.latest})});
+    note.on('click', showWindow);
+    note.show();
+  },
+});
+
+function registerFileAction(channel, action) {
+  ipcMain.handle(channel, async (...args) => {
+    activeWrites++;
+    try { return await action(...args); }
+    finally { activeWrites--; }
+  });
 }
 
 // -------------------------------------------------------------------- tray --
@@ -205,7 +290,55 @@ function buildTrayMenu() {
   return Menu.buildFromTemplate(items);
 }
 
+function panelState() {
+  const d=lastScan?.drive;
+  const pct=d && d.total ? Math.round(100*d.free/d.total) : 0;
+  return {
+    theme:activeTheme(),language:activeLang(),reduceMotion:settings.reduceMotion,
+    free:d?t('tray.free',{letter:d.letter,size:bytes(d.free),pct}):t('tray.notScanned'),
+    used:d ? 100-pct : 0,
+    estimate:lastScan ? bytes(lastScan.totals.reclaimable) : '—',
+    labels:Object.fromEntries(['tray.open','tray.rescan','summary.standard','ai.review','tray.quickClean','btn.done'].map(k=>[k,t(k)])),
+  };
+}
+
+function showTrayPanel() {
+  if (popup?.isVisible()) {popup.hide();return;}
+  const {screen}=require('electron');
+  const point=screen.getCursorScreenPoint();
+  const area=screen.getDisplayNearestPoint(point).workArea;
+  const width=354, height=324;
+  const x=Math.max(area.x+8,Math.min(point.x-width/2,area.x+area.width-width-8));
+  const y=point.y<area.y+area.height/2?area.y+8:area.y+area.height-height-8;
+  if (!popup) {
+    popup=new BrowserWindow({
+      width,height,frame:false,resizable:false,show:false,skipTaskbar:true,alwaysOnTop:true,
+      backgroundColor:activeTheme()==='light'?'#ffffff':'#151a22',
+      webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,offscreen:!!TEST_PROFILE,
+        preload:path.join(__dirname,'..','preload','tray.js')},
+    });
+    popup.on('blur',()=>popup?.hide());
+    popup.on('closed',()=>{ popup=null; });
+    popup.once('ready-to-show',()=>{ if(!TEST_PROFILE) popup?.show(); });
+    popup.loadFile(path.join(ROOT,'src','renderer','tray.html'));
+  } else {
+    popup.webContents.send('tray:state',panelState());
+    if(!TEST_PROFILE) popup.show();
+  }
+  popup.setPosition(Math.round(x),Math.round(y));
+}
+
+ipcMain.handle('tray:read',e=>e.sender===popup?.webContents ? panelState():null);
+ipcMain.on('tray:action',(e,action)=>{
+  if (e.sender!==popup?.webContents) return;
+  popup.hide();
+  if (!['open','quick-clean','ai','rescan'].includes(action)) return;
+  if (!TEST_PROFILE) showWindow();
+  win?.webContents.send('navigate',{action});
+});
+
 function refreshTray() {
+  popup?.webContents.send('tray:state',panelState());
   if (!tray) return;
   const d = lastScan?.drive;
   const pct = d && d.total ? (d.free / d.total) * 100 : 100;
@@ -229,10 +362,12 @@ function createWindow() {
     show: false,
     // Matched to the active theme so the window does not flash the wrong
     // colour between opening and the first paint.
-    backgroundColor: activeTheme() === 'light' ? '#f4f5f9' : '#0b0c0f',
+      backgroundColor: activeTheme() === 'light' ? '#f3f5f9' : '#0e1117',
     autoHideMenuBar: true,
     icon: path.join(ROOT, 'build', 'icon.ico'),
     webPreferences: {
+        backgroundThrottling: !TEST_PROFILE,
+        offscreen: Boolean(TEST_PROFILE),
       preload: path.join(__dirname, '..', 'preload', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -251,7 +386,7 @@ function createWindow() {
     }
   });
   win.on('ready-to-show', () => {
-    if (!(settings.startMinimized && app.getLoginItemSettings().wasOpenedAtLogin)) win.show();
+    if (!TEST_PROFILE && !(settings.startMinimized && app.getLoginItemSettings().wasOpenedAtLogin)) win.show();
   });
 }
 
@@ -263,6 +398,7 @@ function showWindow() {
 }
 
 function applyAutoLaunch() {
+  if (TEST_PROFILE) return;
   if (process.platform !== 'win32') return;
   // In dev, process.execPath is node_modules/electron/dist/electron.exe. Registering
   // that as a login item makes Windows boot a bare Electron with no app path, which
@@ -291,20 +427,21 @@ let busy = false;
 let inFlight = null;
 
 async function doScan({ force = false } = {}) {
-  if (busy && !force) {
-    // Join the running scan instead of returning lastScan, which is still
-    // null during startup and would reach the renderer as a broken result.
-    if (inFlight) return inFlight;
-    if (lastScan) return lastScan;
-  }
+  if (inFlight) return inFlight;
+  if (busy && !force && lastScan) return lastScan;
   busy = true;
   inFlight = (async () => {
     try {
-      const res = await scanner.scanAll();
+      const res = filterScan(await scanner.scanAll(stage=>win?.webContents.send('scan:stage',stage)));
       lastScan = res;
       refreshTray();
       if (res.drive) {
-        await pushHistory({ free: res.drive.free, total: res.drive.total, reclaimable: res.totals.reclaimable });
+        const sources = {docker:0,windows:0,dev:0};
+        for (const item of res.items) {
+          const group = item.group === 'vhdx' ? 'docker' : item.group;
+          if (Object.hasOwn(sources,group)) sources[group] += item.size;
+        }
+        await pushHistory({ free:res.drive.free, total:res.drive.total, reclaimable:res.totals.reclaimable, sources });
         res.trend = await freeSpaceTrend();
       }
       win?.webContents.send('scan-update', res);
@@ -320,6 +457,7 @@ async function doScan({ force = false } = {}) {
 
 let lastNotifyKey = '';
 function maybeNotify(res) {
+  if (TEST_PROFILE) return;
   if (!settings.notificationsEnabled || !Notification.isSupported()) return;
   const d = res.drive;
   const pct = d && d.total ? (d.free / d.total) * 100 : 100;
@@ -363,6 +501,20 @@ function startSampling() {
 
 // -------------------------------------------------------------------- ipc ---
 
+const { protection, aiRunning } = require('./ai-ipc')({ settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE });
+
+function filterScan(scan) {
+  const protectedPath=protection();
+  const items=scan.items.filter(item=>{
+    const target=scanner.WIN_TARGETS.find(t=>t.id===item.id);
+    if (!target) return true;
+    const dirs=target.dirs || (target.dir?[target.dir]:[]);
+    return !dirs.some(p=>protectedPath(expand(p),true));
+  });
+  const reclaimable=items.reduce((n,i)=>n+i.size,0);
+  const safe=items.reduce((n,i)=>n+(i.risk==='safe'?i.size:0),0);
+  return {...scan,items,totals:{reclaimable,safe}};
+}
 ipcMain.handle('scan', async () => doScan());
 
 ipcMain.handle('restart-risk', async () => {
@@ -373,9 +525,9 @@ ipcMain.handle('restart-risk', async () => {
   }
 });
 
-ipcMain.handle('clean', async (_e, ids) => {
+registerFileAction('clean', async (_e, ids) => {
   if (!lastScan) await doScan();
-  const chosen = lastScan.items.filter((i) => ids.includes(i.id));
+  const chosen = filterScan(lastScan).items.filter((i) => ids.includes(i.id));
 
   const unprivileged = chosen.filter((i) => !i.needsAdmin && !i.id.startsWith('vhdx:'));
   const elevated = chosen.filter((i) => i.needsAdmin && !i.id.startsWith('vhdx:'));
@@ -412,15 +564,17 @@ ipcMain.handle('clean', async (_e, ids) => {
     busy = false;
   }
 
+  const freed = batch.freed + elevatedFreed;
+  await recordClean({ source: 'manual', freed, items: chosen.length }).catch(() => {});
   const after = await doScan({ force: true });
   return {
-    freed: batch.freed + elevatedFreed,
+    freed,
     results: [...batch.results, ...elevatedResults],
     scan: after,
   };
 });
 
-ipcMain.handle('compact', async (_e, ids) => {
+registerFileAction('compact', async (_e, ids) => {
   if (!lastScan) await doScan();
   const paths = lastScan.items
     .filter((i) => ids.includes(i.id) && i.id.startsWith('vhdx:') && i.path)
@@ -496,6 +650,7 @@ ipcMain.handle('compact', async (_e, ids) => {
   if (!r.ok) return { ok: false, errorKey: r.errorKey || 'clean.uacCancelled' };
 
   const freed = r.results.reduce((a, b) => a + (Number(b.saved) || 0), 0);
+  await recordClean({ source: 'compact', freed, items: r.results.length }).catch(() => {});
   send({ phase: 'log', key: 'compact.done', vars: { size: bytes(freed) } });
 
   // Give the engine and restart policies time before re-measuring. Count it
@@ -530,7 +685,9 @@ ipcMain.handle('settings:get', () => ({
   resolvedTheme: activeTheme(),
 }));
 ipcMain.handle('settings:set', async (_e, patch) => {
-  settings = { ...settings, ...patch };
+  const allowed = Object.fromEntries(Object.entries(patch || {}).filter(([k]) =>
+    Object.hasOwn(DEFAULTS,k) && k!=='recentRoots' && typeof patch[k]===typeof DEFAULTS[k]));
+  settings = { ...settings, ...allowed };
   await saveSettings();
   applyAutoLaunch();
   startSampling();
@@ -552,6 +709,63 @@ ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
 // without a round-trip per string.
 ipcMain.handle('i18n:catalogues', () => CATALOGUES);
 
+// Read-only conveniences for the analyser's rows. Revealing a path opens
+// Explorer on it and nothing else; neither of these can modify anything.
+ipcMain.handle('shell:reveal', (_e, p) => {
+  if (typeof p !== 'string' || !p) return false;
+  shell.showItemInFolder(p);
+  return true;
+});
+ipcMain.handle('clipboard:copy', (_e, s) => {
+  clipboard.writeText(String(s ?? ''));
+  return true;
+});
+ipcMain.handle('shell:openUrl', (_e, url) => {
+  // Only the places this app itself links to.
+  if (typeof url !== 'string' || !/^https:\/\/github\.com\//.test(url)) return false;
+  shell.openExternal(url);
+  return true;
+});
+
+// What is inside a VHDX, from the distro that owns it. The id must name a
+// disk from the last scan, so the distro and mount point come from our own
+// scanner, never from the renderer.
+ipcMain.handle('vhdx:inside', async (_e, id) => {
+  const item = lastScan?.items.find((i) => i.id === id && i.group === 'vhdx');
+  if (!item || !item.inside) return { ok: false, errorKey: 'vhdx.inside.unavailable' };
+  try {
+    // Docker's disk keeps everything one level down (data/docker/…), so it
+    // needs one more level than a distro root to reach the interesting dirs.
+    const r = await scanner.vhdxInside(item.inside.distro, item.inside.mount, {
+      depth: item.inside.mount === '/' ? 3 : 4,
+    });
+    return r.ok ? { ok: true, rows: r.rows, mount: r.mount, used: item.usedSize } : { ok: false, errorText: r.error };
+  } catch (e) {
+    return { ok: false, errorText: e.message };
+  }
+});
+
+// The clean log, summarised for the settings page.
+ipcMain.handle('history:cleans', async () => {
+  const all = await readCleans();
+  const cutoff = Date.now() - 30 * 86400000;
+  const recent = all.filter((c) => c.at >= cutoff);
+  return {
+    total: all.reduce((a, b) => a + (b.freed || 0), 0),
+    runs: all.length,
+    freed30: recent.reduce((a, b) => a + (b.freed || 0), 0),
+    runs30: recent.length,
+    last: all.slice(-12).reverse(),
+  };
+});
+
+ipcMain.handle('update:check', () => updates.check());
+ipcMain.handle('update:status', () => updates.status());
+ipcMain.handle('update:install', (event, expectedVersion) => {
+  if (event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame) return updates.status();
+  return updates.install(expectedVersion);
+});
+
 // ------------------------------------------------------------- analyser ---
 
 // Analysis runs for minutes, so it is a job with a handle rather than a
@@ -571,18 +785,48 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
 
   try {
     const res = await analyzer.analyze(root, {
-      depth: depth ?? 4,
       topFiles: 200,
       cancel,
       onProgress: send,
     });
     if (cancel.cancelled) return { ok: false, cancelled: true };
 
+    const protectedPath=protection();
+    for (const f of res.largest) f.protected=protectedPath(f.path);
+    for (const p of res.projects) p.protected=protectedPath(p.path,true);
+    res.removable=new Map(res.largest.filter(f=>!f.protected).map(f=>[f.path,f]));
     lastAnalysis = res;
+
+    // Compare with the previous analysis of this root, then replace it. Two
+    // levels is enough to say "Projects\demo grew 12 GB" and keeps the
+    // snapshot small whatever the root.
+    let diff = null;
+    try {
+      const prev = await readSnapshot(root);
+      const cur2 = analyzer.prune(res.root, 2);
+      if (prev && prev.root) {
+        diff = { ...analyzer.diffTrees(prev.root, cur2), prevAt: prev.at };
+      }
+      await writeSnapshot(root, cur2);
+    } catch { /* a missing snapshot is just a first run */ }
+
+    // Remember the root for the quick-pick list, newest first, no duplicates.
+    const recent = [root, ...(settings.recentRoots || []).filter((r) => r.toLowerCase() !== root.toLowerCase())].slice(0, 6);
+    if (JSON.stringify(recent) !== JSON.stringify(settings.recentRoots)) {
+      settings.recentRoots = recent;
+      saveSettings().catch(() => {});
+    }
+
+    // The full tree stays here; the renderer gets the top `depth` levels and
+    // asks for deeper subtrees as the user drills in (analyze:subtree).
     return {
       ok: true,
-      root: res.root,
+      root: analyzer.prune(res.root, depth ?? 4),
       largest: res.largest,
+      extensions: res.extensions,
+      projects: res.projects,
+      diff,
+      recentRoots: settings.recentRoots,
       stats: res.stats,
       dupCandidates: res.sizeGroups.length,
     };
@@ -591,6 +835,16 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
   } finally {
     if (analysisCancel === cancel) analysisCancel = null;
   }
+});
+
+// A deeper slice of the last analysis, for drilling past what analyze:start
+// sent. Resolves only against the tree already in memory: no filesystem access
+// happens here, so an arbitrary path can at most come back as "not found".
+ipcMain.handle('analyze:subtree', (_e, { path: p, depth }) => {
+  if (!lastAnalysis) return { ok: false };
+  const node = analyzer.findNode(lastAnalysis.root, p);
+  if (!node) return { ok: false };
+  return { ok: true, node: analyzer.prune(node, depth ?? 4) };
 });
 
 ipcMain.handle('analyze:cancel', () => {
@@ -603,7 +857,7 @@ ipcMain.handle('analyze:drives', () => analyzer.listDrives());
 // Down-sampled history for the trend chart. Sending 4500 raw samples to draw
 // a 600px-wide sparkline would be ~4000 points the chart cannot resolve.
 ipcMain.handle('history:series', async () => {
-  const h = await readHistory();
+  const h = (await readHistory()).filter(p=>p.at >= Date.now()-30*86400000 && Number.isFinite(p.free));
   if (h.length < 2) return { points: [] };
   const MAX = 180;
   const step = Math.max(1, Math.ceil(h.length / MAX));
@@ -615,7 +869,11 @@ ipcMain.handle('history:series', async () => {
   if (points[points.length - 1]?.at !== last.at) {
     points.push({ at: last.at, free: Number(last.free) || 0 });
   }
-  return { points, total: h.length };
+  const measured=h.filter(p=>p.sources);
+  const growth=measured.length<2 ? [] : ['docker','windows','dev'].map(group=>({
+    group, delta:measured.at(-1).sources[group]-measured[0].sources[group]
+  }));
+  return { points, total: h.length, growth };
 });
 
 ipcMain.handle('analyze:pickFolder', async () => {
@@ -633,12 +891,20 @@ ipcMain.handle('analyze:duplicates', async () => {
   const cancel = new analyzer.Cancel();
   analysisCancel = cancel;
   try {
-    const r = await analyzer.findDuplicates(lastAnalysis.sizeGroups, {
+    const analysis=lastAnalysis;
+    const r = await analyzer.findDuplicates(analysis.sizeGroups, {
       cancel,
       onProgress: (p) => {
         if (win && !win.isDestroyed()) win.webContents.send('analyze:dupProgress', p);
       },
     });
+    const protectedPath=protection();
+    for (const group of r.groups) {
+      group.protected=group.paths.filter(p=>protectedPath(p));
+      for (const p of group.paths.slice(1)) {
+        if (!protectedPath(p) && !analysis.removable.has(p)) analysis.removable.set(p,{size:group.size});
+      }
+    }
     return { ok: true, ...r };
   } finally {
     if (analysisCancel === cancel) analysisCancel = null;
@@ -647,20 +913,63 @@ ipcMain.handle('analyze:duplicates', async () => {
 
 // Deleting analysed files goes through the recycle bin, never a hard unlink:
 // these are the user's own documents, not caches we know are disposable.
-ipcMain.handle('analyze:trash', async (_e, paths) => {
+registerFileAction('analyze:trash', async (_e, paths) => {
   const done = [];
+  const protectedPath=protection();
   let freed = 0;
   for (const p of Array.isArray(paths) ? paths : []) {
     try {
-      const st = await fsp.stat(p);
+      const record=lastAnalysis?.removable.get(p);
+      if (!record || protectedPath(p)) throw Error('Protected or unlisted file');
+      const st = await fsp.lstat(p);
+      if (!st.isFile() || st.isSymbolicLink() || st.size!==record.size ||
+          (record.mtime!=null && st.mtimeMs!==record.mtime) ||
+          (await fsp.realpath(p)).toLowerCase()!==path.resolve(p).toLowerCase()) throw Error('File changed');
       await shell.trashItem(p);
+      lastAnalysis.removable.delete(p);
       freed += st.size;
       done.push({ path: p, ok: true });
     } catch (e) {
       done.push({ path: p, ok: false, note: e.message });
     }
   }
+  await recordClean({ source: 'analyze', freed, items: done.filter((d) => d.ok).length }).catch(() => {});
   return { ok: true, freed, results: done };
+});
+
+// Project junk (node_modules, .venv…) is removed outright, not recycled: a
+// 50k-file node_modules takes minutes to move to the bin and is rebuilt by
+// one install anyway. The path must be one the LAST ANALYSIS identified as
+// project junk — this handler will not delete anything the walk did not
+// classify, so it is not a general "remove directory" door.
+registerFileAction('analyze:removeProjects', async (_e, paths) => {
+  if (!lastAnalysis) return { ok: false, results: [], freed: 0 };
+  const known = new Map(lastAnalysis.projects.map((p) => [p.path, p]));
+  const protectedPath=protection();
+  const results = [];
+  let freed = 0;
+  for (const p of Array.isArray(paths) ? paths : []) {
+    const rec = known.get(p);
+    if (!rec || rec.protected || protectedPath(p,true)) {
+      results.push({ path: p, ok: false, note: 'not a project directory from this analysis' });
+      continue;
+    }
+    try {
+      if ((await fsp.realpath(p)).toLowerCase()!==path.resolve(p).toLowerCase()) throw Error('Directory changed');
+      await fsp.rm(p, { recursive: true, force: true });
+      // A file held open by a running process survives rm; report what is
+      // actually gone rather than the number we hoped for.
+      const gone = !fs.existsSync(p);
+      freed += gone ? rec.size : 0;
+      results.push({ path: p, ok: gone, note: gone ? '' : 'some files were in use' });
+      if (gone) known.delete(p);
+    } catch (e) {
+      results.push({ path: p, ok: false, note: e.message });
+    }
+  }
+  lastAnalysis.projects = [...known.values()];
+  await recordClean({ source: 'projects', freed, items: results.filter((r) => r.ok).length }).catch(() => {});
+  return { ok: true, freed, results };
 });
 
 // ------------------------------------------------------ scheduled clean ---
@@ -708,7 +1017,7 @@ if (process.argv.includes('--auto-clean')) {
     try {
       // `settings` is already populated at module load, so there is nothing
       // to await here.
-      const scan = await scanner.scanAll();
+      const scan = filterScan(await scanner.scanAll());
       const safe = scan.items.filter((i) => i.risk === 'safe' && !i.needsAdmin);
       if (safe.length) {
         const r = await cleaner.runBatch(safe, () => {});
@@ -716,6 +1025,7 @@ if (process.argv.includes('--auto-clean')) {
         // Same shape the sampler writes ({free, at}), so the trend line picks
         // an auto-clean up like any other sample.
         await pushHistory({ free: scan.drive?.free ?? 0, autoClean: r.freed });
+        await recordClean({ source: 'auto', freed: r.freed, items: safe.length });
       }
     } catch (e) {
       summary = `failed: ${e.message}`;
@@ -746,10 +1056,14 @@ if (process.argv.includes('--auto-clean')) {
       win?.webContents.send('theme-changed', activeTheme());
     });
 
+    if (TEST_PROFILE) {
+      if (process.env.DW_TEST_TRAY==='1') showTrayPanel();
+      return;
+    }
     tray = new Tray(trayIcon(100));
     tray.setToolTip('DiskWarden');
     tray.setContextMenu(buildTrayMenu());
-    tray.on('click', () => (win?.isVisible() ? win.hide() : showWindow()));
+    tray.on('click', showTrayPanel);
 
     applyAutoLaunch();
     startSampling();
@@ -759,6 +1073,14 @@ if (process.argv.includes('--auto-clean')) {
     }
 
     doScan().catch(() => {});
+
+    // One check shortly after start, then daily while the app stays resident.
+    // Delayed so it never competes with the first scan for the user's attention.
+    const check = () => {
+      if (settings.checkUpdates) updates.check().catch(() => {});
+    };
+    setTimeout(check, 20000);
+    setInterval(check, 24 * 3600 * 1000);
   });
 
   app.on('window-all-closed', (e) => {

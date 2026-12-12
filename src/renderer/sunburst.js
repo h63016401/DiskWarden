@@ -19,7 +19,7 @@ const TAU = Math.PI * 2;
  *  Lightness runs in opposite directions per theme. On dark the rings start
  *  mid and climb toward light as they go outward; on light they start deeper
  *  and stay below the background, or the outer rings wash out into the page. */
-const HUES = [232, 259, 205, 286, 178, 246, 312, 195];
+const HUES = [218, 171, 250, 199, 34, 274, 152, 329];
 
 function isLight() {
   // Guarded all the way down: verify-sunburst.cjs runs this under plain Node
@@ -152,7 +152,8 @@ function renderSunburst(node, opts = {}) {
         p.dataset.name = c.name;
         p.dataset.size = String(c.size);
         p.dataset.pct = ((c.size / total) * 100).toFixed(1);
-        p.dataset.hasKids = String(!!(c.children && c.children.length));
+        // `more` marks children the main process has but has not sent yet.
+        p.dataset.hasKids = String(!!(c.more || (c.children && c.children.length)));
 
         const title = document.createElementNS(NS, 'title');
         title.textContent = `${c.name} — ${fmt(c.size)}`;
@@ -172,4 +173,49 @@ function renderSunburst(node, opts = {}) {
 
 // The renderer has no Node access (contextIsolation), so this is a plain
 // global script rather than a module.
-window.Sunburst = { renderSunburst, segColor, arcPath };
+// Split by cumulative bytes on the long edge. Include unexpanded bytes so
+// small visible children never appear to occupy an entire directory.
+function renderTree(root,other,fmt) {
+  const make=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+  const svg=make('svg');
+  svg.setAttribute('viewBox','0 0 344 344');
+  svg.classList.add('sun-svg');
+  const parts=(root.children||[]).slice(0,60).map((c,i)=>({...c,index:i})).filter(c=>c.size>0);
+  const tail=root.size-parts.reduce((n,c)=>n+c.size,0);
+  if (tail>0) parts.push({name:other,size:tail});
+  function layout(nodes,x,y,w,h) {
+    if (!nodes.length) return;
+    if (nodes.length>1) {
+      const sum=nodes.reduce((n,c)=>n+c.size,0);
+      let n=1, size=nodes[0].size;
+      while (n<nodes.length-1 && size<sum/2) size+=nodes[n++].size;
+      const dx=w>=h?w*size/sum:0, dy=w<h?h*size/sum:0;
+      layout(nodes.slice(0,n),x,y,dx||w,dy||h);
+      layout(nodes.slice(n),x+dx,y+dy,w-dx,h-dy);
+      return;
+    }
+    const c=nodes[0], box=make('rect');
+    for (const [k,v] of Object.entries({x,y,width:w,height:h,rx:3,stroke:canvasColor(),
+      fill:c.path?segColor(0,c.index,false):'var(--line2)'})) box.setAttribute(k,v);
+    box.classList.add('sun-seg','entering');
+    Object.assign(box.dataset,{name:c.name,size:c.size,path:c.path||'',pct:(c.size*100/root.size).toFixed(1)});
+    const title=make('title');
+    title.textContent=c.name+' · '+fmt(c.size);
+    box.appendChild(title);
+    svg.appendChild(box);
+    if (w>58 && h>34) {
+      const label=make('text');
+      label.setAttribute('x',x+6);
+      label.setAttribute('y',y+18);
+      label.setAttribute('pointer-events','none');
+      label.setAttribute('font-size',11);
+      label.setAttribute('fill','var(--canvas)');
+      const max=Math.floor((w-12)/11);
+      label.textContent=c.name.length>max ? c.name.slice(0,max-1)+'…' : c.name;
+      svg.appendChild(label);
+    }
+  }
+  layout(parts,0,0,344,344);
+  return svg;
+}
+window.Sunburst = { renderSunburst, renderTree, segColor, arcPath };

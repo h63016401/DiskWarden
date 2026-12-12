@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const PORT = Number(process.env.DW_CDP_PORT || 9555);
-const OUT = process.env.DW_SHOT_DIR || 'docs/img/light';
+const OUT = process.env.DW_SHOT_DIR || 'dist/local-screens/light';
 fs.mkdirSync(OUT, { recursive: true });
 
 const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
