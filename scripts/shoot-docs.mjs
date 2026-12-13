@@ -79,6 +79,26 @@ const groups = ['demo-video.mp4', 'sample.zip', 'design.png'].map((name, i) => (
 }));
 
 // Installed in the renderer before its first script. All paths above are display strings.
+const apps = [
+  ['Orbit Studio','Orbit Labs','4.6.2',3.78],
+  ['Pixel Forge','Northwind','5.1.3',2.36],
+  ['Waveform','Signal Audio','8.4',1.52],
+  ['Luma Desk','Luma Works','2.3',0.86],
+  ['Atlas Notes','Atlas Software','6.2',0.51],
+  ['Frame Capture','Frame Labs','4.7',0.35],
+  ['Ink Editor','Inkworks','2.4.1',0.23],
+  ['Boardwalk','Northwind','2.8',0.12],
+  ['Relay','Relay Systems','1.8',0.09],
+].map(([name,publisher,version,size],i)=>({
+  id:String(i),name,publisher,version,size:gb(size),scope:'user',force:true,method:'exe',
+  dir:`C:\\Users\\Demo\\AppData\\Local\\Programs\\${name}`,
+}));
+const leftovers = [
+  {kind:'roaming',dir:'C:\\Users\\Demo\\AppData\\Roaming\\Orbit Studio',size:gb(.042),files:148,token:'r'},
+  {kind:'local',dir:'C:\\Users\\Demo\\AppData\\Local\\Orbit Studio',size:gb(.56),files:2150,token:'l'},
+  {kind:'shared',dir:'C:\\ProgramData\\Orbit Studio',locked:true},
+];
+
 function demo(data) {
   const noop = () => {};
   let onStage;
@@ -86,7 +106,9 @@ function demo(data) {
     onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: noop,
     onDupProgress: noop, onAIProgress: noop, onScanStage: fn => { onStage = fn; return noop; },
     getCatalogues: async () => data.catalogues, getSettings: async () => data.settings,
-    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.1.0', phase: 'idle' }),
+    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.2.0', phase: 'idle' }),
+    installedApps: async () => ({ items:data.apps }),
+    appUninstall: async () => ({ installed:false, items:data.leftovers }),
     growth: async () => data.growth, onGrowth: noop,
     cleanHistory: async () => data.history, historySeries: async () => data.series,
     scan: async () => {
@@ -113,7 +135,7 @@ async function capture(language, theme, subdir) {
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
       notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
     suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
-    history, series, ai, scan: { items, drive, when, docker: { available: true, stats: { running: 4 } } },
+    apps, leftovers, history, series, ai, scan: { items, drive, when, docker: { available: true, stats: { running: 4 } } },
     analysis: { ok: true, root: tree, dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
     duplicates: { ok: true, groups, wasted: groups.reduce((n, g) => n + g.size, 0) },
   };
@@ -156,10 +178,12 @@ async function capture(language, theme, subdir) {
     await shot('confirm', `document.querySelector('[data-id="vhdx:demo"]').click(); $('btnClean').click()`, '#confirm');
     await shot('ai', "$('cNo').click(); selectView('ai'); $('aiSelect').click()", '#aiRows input:checked');
     await shot('suggestions', "document.querySelector('[data-ai-tab=suggestions]').click()", '[data-suggestion]');
+    await shot('apps', "selectView('apps')", '#appForce');
+    await shot('leftovers', "$('appRemove').click(); $('cYes').click()", '#appRecycle');
     await resize(1120);
     await shot('history', "selectView('history')", '#growthList .above');
     await resize(780);
-    await shot('update', `selectView('overview'); paintUpdate({current:'2.0.0',latest:'2.1.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
+    await shot('update', `selectView('overview'); paintUpdate({current:'2.1.0',latest:'2.2.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
   }
   win.destroy();
 }

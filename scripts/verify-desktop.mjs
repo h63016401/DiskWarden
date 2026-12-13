@@ -117,6 +117,38 @@ try {
     await capture('ai-'+w);
     await fit('AI '+w);
   }
+  await nav('apps');
+  await until(`!!$('appForce')`);
+  const sample=path.join(fixture,'Programs','Sample Studio');
+  const prefs=path.join(fixture,'roaming','Sample Studio');
+  if (!await ev(`$('appDetail').innerText.includes(${JSON.stringify(sample)}) && $('appRows').childElementCount===1`))
+    throw Error('Expected isolated app fixture');
+  await fit('apps');
+  await click('#appRemove');
+  await until(`!$('confirm').hidden`);
+  await click('#cYes');
+  await until(`$('appMessage').textContent.includes('已取消')`);
+  check('Cancelled uninstall only previews',await ev(`!document.querySelector('[data-left]') && !!$('appForce')`));
+  await click('#appForce');
+  await until(`!$('confirm').hidden`);
+  check('Force names the exact install folder',await ev(`$('cBody').innerText.includes(${JSON.stringify(sample)})`));
+  await click('#cNo');
+  check('Cancel leaves program intact',fs.existsSync(path.join(sample,'Sample.exe')));
+  await click('#appForce');
+  await click('#cYes');
+  await until(`!!$('appRecycle')`);
+  check('Force removes only fixture install',!fs.existsSync(sample) && fs.existsSync(prefs));
+  check('Leftovers require selection',await ev(`$('appRecycle').disabled && !document.querySelector('[data-left]:checked')`));
+  await click('[data-left]');
+  await click('#appRecycle');
+  await until(`!$('confirm').hidden`);
+  await click('#cNo');
+  check('Cancel preserves settings',fs.existsSync(prefs));
+  await click('#appRecycle');
+  await click('#cYes');
+  await until(`!$('appRecycle') && $('appMessage').textContent.includes('清空')`);
+  check('Only confirmed settings moved',!fs.existsSync(prefs) && fs.existsSync(path.join(fixture,'bin-roaming','config.json')));
+  await fit('leftovers');
   for(const v of ['docker','windows','dev','analyze','history','settings']) {
     await nav(v);
     await wait(100);

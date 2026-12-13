@@ -254,6 +254,7 @@ function renderHead() {
 
 function renderAll() {
   desktop.render();
+  appsView.render();
   aiView.render();
   renderHead();
   renderCards();
@@ -278,6 +279,7 @@ function selectView(v) {
   if (v === 'history') { loadCleanHistory(); desktop.paintTrend(); }
   if (v === 'history' || v === 'overview') desktop.refreshGrowth();
   if (v === 'ai') aiView.render();
+  if (v === 'apps') appsView.open();
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-view],[data-goto]');

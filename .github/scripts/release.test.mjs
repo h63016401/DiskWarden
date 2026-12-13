@@ -47,6 +47,16 @@ test('2.1.0 upgrades stable 2.0.0 with bilingual instructions and release metada
   assert.ok(args.includes('--latest'));
 });
 
+test('2.2.0 upgrades 2.1.0 and explains the force removal limits in both languages', async () => {
+  const current = metadata('2.2.0');
+  assert.equal(await decide(current, 'current', responses({ 'releases/latest': { tag_name:'v2.1.0' } })), null);
+  const args = releaseArgs(current, 'example/repo', 'current', 'checksum');
+  const notes = args[args.indexOf('--notes') + 1];
+  for (const phrase of ['DiskWarden 2.2.0 正式版','強制移除','殘留掃描','Force remove','Scan leftovers',
+    'Update & restart',current.filename,'v2.2.0/README.zh-TW.md','v2.2.0/README.md']) assert.ok(notes.includes(phrase));
+  assert.ok(args.includes('--latest'));
+});
+
 test('repeated builds preserve published files, stale builds cannot publish', async () => {
   const get = responses({ 'releases/tags/v2.0.0': { draft: false } });
   assert.match(await decide(stable, 'current', get), /already published/);

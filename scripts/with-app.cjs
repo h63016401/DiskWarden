@@ -70,6 +70,9 @@ async function waitForCdp(timeoutMs = 60000) {
       '.lmstudio/models/demo-b/example.gguf':'same weights',
       'demo/playwright-report/screenshots/sample.png':'test',
       'demo/temp_debug.py':'script',
+      'Programs/Sample Studio/Sample.exe':'fixture',
+      'Programs/Sample Studio/Uninstall.exe':'dummy',
+      'roaming/Sample Studio/config.json':'{}',
     })) {
       const p=path.join(fixture,file);
       fs.mkdirSync(path.dirname(p),{recursive:true});

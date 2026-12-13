@@ -44,6 +44,10 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      - run: npm run verify:apps
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: npm run verify:updates
       - name: Build NSIS installer without publishing
         run: npm run dist

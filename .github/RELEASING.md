@@ -14,7 +14,7 @@
 
 - 版本如 `2.0.0-beta.1` 會標記為預先發行版。`2.0.0` 這類正式版會成為 Latest。
 - 已發布的版本保留原始附件。同版本再次推送時仍會產出 Actions 建置檔。要換掉已發布的程式，請遞增版本。
-- 可在 `.github/scripts/notes/v<版本>.md` 寫中英文更新摘要和升級注意事項。發布時會附上安裝檔 SHA-256 和 GitHub 自動產生的變更紀錄。可參考 [2.0.0 正式版](scripts/notes/v2.0.0.md)。
+- 可在 `.github/scripts/notes/v<版本>.md` 寫中英文更新摘要和升級注意事項。發布時會附上安裝檔 SHA-256 和 GitHub 自動產生的變更紀錄。可參考 [2.2.0 正式版](scripts/notes/v2.2.0.md)。
 - 如有較新的 `main` 提交，舊建置會跳過發布。標籤指向其他提交或版本落後於最新正式版時，請先檢查版本與提交。不要移動已發布的標籤。
 - 建置工作只有讀取權限。只有來自 `main` 的發布工作會用內建 `GITHUB_TOKEN` 取得 `contents: write` 權限，無須存放個人權杖。CI 不會使用本機的手動發布腳本。
 
@@ -22,7 +22,7 @@
 
 圖示原稿為 `assets/icon.svg`，16 至 32 像素使用 `assets/icon-compact.svg`。執行 `npm run dist` 時會重新產生 ICO 和系統匣用圖。`npm run verify:dist` 會比對主程式和安裝檔內的圖示資源，缺少尺寸或包含舊圖示就會中止發布。
 
-在 Windows 上執行 `npm ci`、`npm run dist`、`npm run verify:all` 和 `npm run verify:dist`。最後一項會在隔離的設定檔載入打包後的 `app.asar`，測試中英文介面、AI 保護規則、圖表和更新提示。執行 `node --test .github/scripts/release.test.mjs` 檢查發布規則。
+在 Windows 上執行 `npm ci`、`npm run dist`、`npm run verify:all` 和 `npm run verify:dist`。最後一項會在隔離的設定檔載入打包後的 `app.asar`，測試中英文介面、應用程式強制移除與殘留檢閱、AI 保護規則、圖表和更新提示。`npm run verify:apps` 使用暫存資料夾與模擬登錄，測試取消、目錄保護、變更與逾時。執行 `node --test .github/scripts/release.test.mjs` 檢查發布規則。
 
 若有調整介面，執行 `npm run shoot` 會用範例資料重新產生 `docs/img` 內的中英文及淺色截圖。請同步檢查兩份 README 的圖文。發布前確認版本號、檔名、變更摘要與升級方式一致。
 
@@ -31,7 +31,7 @@
 Release 附有 `DiskWarden-Setup-<版本>.exe`、同名的 `.exe.sha256`、`.exe.blockmap` 和自動更新用的 `latest.yml`。在下載資料夾用 PowerShell 執行以下指令，將範例檔名換成實際版本。
 
 ```powershell
-$file = 'DiskWarden-Setup-2.1.0.exe'
+$file = 'DiskWarden-Setup-2.2.0.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```

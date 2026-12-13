@@ -508,6 +508,7 @@ const { protection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')
   settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE, monitor,
 });
 ipcMain.handle('growth:read', () => monitor.report());
+require('./apps-ipc')({window:()=>win,profile:TEST_PROFILE,protection,registerFileAction});
 
 function filterScan(scan) {
   const protectedPath=protection();

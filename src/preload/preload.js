@@ -6,6 +6,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 // actually calls; every extra entry is attack surface for no benefit.
 contextBridge.exposeInMainWorld('dw', {
   scan: () => ipcRenderer.invoke('scan'),
+  installedApps: () => ipcRenderer.invoke('apps:list'),
+  appScan: id => ipcRenderer.invoke('apps:scan',id),
+  appUninstall: id => ipcRenderer.invoke('apps:uninstall',id),
+  appForce: (id,token) => ipcRenderer.invoke('apps:force',id,token),
+  appRecycle: (id,tokens) => ipcRenderer.invoke('apps:recycle',id,tokens),
+  appReveal: (id,token) => ipcRenderer.invoke('apps:reveal',id,token),
+  appsSettings: () => ipcRenderer.invoke('apps:settings'),
   onScanStage: cb => {
     const h=(_,stage)=>cb(stage);
     ipcRenderer.on('scan:stage',h);

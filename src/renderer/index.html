@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="analyze.css">
 <link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="apps.css">
 </head>
 <body>
 <div class="shell">
@@ -23,6 +24,7 @@
       <button type="button" class="nav-i" data-view="docker" data-i18n-title="nav.docker"><i class="glyph" style="--icon:url('../../assets/ui/container.svg')"></i><span data-i18n="nav.docker"></span></button>
       <button type="button" class="nav-i" data-view="windows" data-i18n-title="nav.windows"><i class="glyph" style="--icon:url('../../assets/ui/panels-top-left.svg')"></i><span data-i18n="nav.windows"></span></button>
       <button type="button" class="nav-i" data-view="dev" data-i18n-title="nav.dev"><i class="glyph" style="--icon:url('../../assets/ui/code-xml.svg')"></i><span data-i18n="nav.dev"></span></button>
+      <button type="button" class="nav-i" data-view="apps" data-i18n-title="nav.apps"><i class="glyph" style="--icon:url('../../assets/ui/package.svg')"></i><span data-i18n="nav.apps"></span></button>
       <span class="nav-label" data-i18n="nav.insights"></span>
       <button type="button" class="nav-i" data-view="analyze" data-i18n-title="nav.analyze"><i class="glyph" style="--icon:url('../../assets/ui/chart-pie.svg')"></i><span data-i18n="nav.analyze"></span></button>
       <button type="button" class="nav-i" data-view="history" data-i18n-title="nav.history"><i class="glyph" style="--icon:url('../../assets/ui/activity.svg')"></i><span data-i18n="nav.history"></span></button>
@@ -150,6 +152,33 @@
           <button class="link" id="aiClear" data-i18n="btn.selNone"></button>
           <button class="btn" id="aiClean" disabled data-i18n="ai.confirm"></button>
         </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-apps">
+      <header class="head">
+        <div><h1 data-i18n="apps.title"></h1><div class="head-s" data-i18n="apps.subtitle"></div></div>
+        <div class="head-acts">
+          <button class="btn ghost" id="appsSettings" data-i18n="apps.settingsBtn"></button>
+          <button class="btn" id="appsRefresh"><i class="glyph" style="--icon:url('../../assets/ui/refresh-cw.svg')"></i><span data-i18n="apps.refresh"></span></button>
+        </div>
+      </header>
+      <div class="apps-grid">
+        <section class="surface app-library">
+          <div class="app-filter">
+            <input type="search" id="appQuery" autocomplete="off" data-i18n-title="apps.search">
+            <select class="sel" id="appSort" data-i18n-title="apps.sort">
+              <option value="size" data-i18n="apps.largest"></option>
+              <option value="name" data-i18n="apps.az"></option>
+            </select>
+          </div>
+          <div class="app-count"><span id="appCount"></span><span data-i18n="apps.size"></span></div>
+          <div id="appRows"></div>
+        </section>
+        <section class="surface app-detail">
+          <div id="appMessage" role="status" hidden></div>
+          <div id="appDetail"></div>
+        </section>
       </div>
     </section>
 
@@ -381,6 +410,7 @@
   <div id="drawerBody"></div>
 </dialog>
 <script src="desktop.js"></script>
+<script src="apps.js"></script>
 <script src="ai.js"></script>
 <script src="sunburst.js"></script>
 <script src="analyze.js"></script>
