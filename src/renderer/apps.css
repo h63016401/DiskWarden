@@ -68,6 +68,42 @@
   .nav-label{margin-block:6px 2px}
   .side-foot{padding-top:8px}
 }
+.apps-tools,#vaultView header,#vaultView article,.batch-list>div,.lock-list>div{display:flex;align-items:center;gap:12px}
+.apps-tools,#vaultView header{justify-content:space-between;margin-bottom:var(--gap)}
+.apps-tools button:disabled{cursor:wait}
+#appRows{max-height:calc(100vh - 308px)}
+#appRows button:disabled{opacity:.52}
+#appRows.queue-rows button{grid-template-columns:18px 34px minmax(0,1fr) auto;gap:10px}
+.queue-check{width:17px;height:17px;border:1px solid var(--line2);border-radius:4px;display:grid;place-items:center}
+[aria-pressed=true] .queue-check{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.queue-check .glyph{width:14px;height:14px}
+.app-tile:has(img){background:none}
+.app-tile img{display:block;width:90%;height:90%;object-fit:contain}
+.batch-list{max-height:36vh;overflow:auto;scrollbar-width:thin;margin-top:12px}
+.batch-list>div{padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.batch-list span{flex:1;overflow-wrap:anywhere}
+.batch-list small{display:block;color:var(--dim);margin-top:2px}
+.app-detail .orphan-hint{margin-top:14px}
+#appNotice,.lock-list{background:var(--s2);padding:12px;color:var(--dim);font-size:13px;border-radius:9px;margin:12px 0}
+.lock-list>div{margin:10px 0;color:var(--ink)}
+.lock-list strong{color:var(--ink)}
+.lock-list p{margin-bottom:0}
+#vaultView{padding:var(--pad);animation:fade-up .2s ease-out;font-size:14px}
+#vaultView header label{white-space:nowrap;font-size:13px}
+#vaultDays{min-width:90px;margin-left:10px}
+#vaultView p,#vaultView small{font-size:13px;color:var(--dim);margin-top:5px}
+#vaultView article{border-top:1px solid var(--line);padding:18px 0;overflow-wrap:anywhere}
+#vaultView article:last-child{padding-bottom:2px}
+#vaultView .app-actions{flex:none;margin:0 0 0 auto}
+#vaultView .empty-vault{padding:42px;text-align:center}
+#vaultView code,.lock-list code{display:block;font:12px/1.6 Consolas,monospace;color:var(--dim);margin:6px 0}
+#vaultView article small:first-of-type{margin-left:6px}
+@media(max-width:1220px),(max-height:760px){
+  #appRows{max-height:calc(100vh - 255px)}
+  #appTabs button{padding:8px 12px}
+  .app-item{gap:8px}
+  #vaultView article{padding:14px 0}
+}
 @media(max-width:850px){
   .apps-grid{grid-template-columns:minmax(0,1fr)}
   #appRows{max-height:28vh}

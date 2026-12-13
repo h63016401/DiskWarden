@@ -163,10 +163,22 @@
           <button class="btn" id="appsRefresh"><i class="glyph" style="--icon:url('../../assets/ui/refresh-cw.svg')"></i><span data-i18n="apps.refresh"></span></button>
         </div>
       </header>
-      <div class="apps-grid">
+      <div class="apps-tools">
+        <div class="segmented" id="appTabs">
+          <button data-app-tab="installed" data-i18n="apps.installed"></button>
+          <button data-app-tab="batch" data-i18n="apps.batch"></button>
+          <button data-app-tab="orphans" data-i18n="apps.orphans"></button>
+          <button data-app-tab="recovery" data-i18n="apps.recovery"></button>
+        </div>
+        <button class="link" id="appPick" data-i18n="apps.pick" hidden></button>
+      </div>
+      <div id="appNotice" role="status" hidden></div>
+      <section class="surface" id="vaultView" hidden></section>
+      <div class="apps-grid" id="appGrid">
         <section class="surface app-library">
           <div class="app-filter">
             <input type="search" id="appQuery" autocomplete="off" data-i18n-title="apps.search">
+            <button id="orphanSearch" class="btn small" data-i18n="apps.lookup" hidden></button>
             <select class="sel" id="appSort" data-i18n-title="apps.sort">
               <option value="size" data-i18n="apps.largest"></option>
               <option value="name" data-i18n="apps.az"></option>

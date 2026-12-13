@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { run, psJson, docker, bytes, expand } = require('./util');
+const { run, psJson, docker, bytes, expand, parseDockerSize } = require('./util');
 
 /** Delete a directory's contents, keeping the directory itself.
  *  Locked files are skipped, which is normal for live caches. */
@@ -183,11 +183,7 @@ async function runItem(item, log) {
 function reclaimedFrom(r) {
   if (!r || r.failed) return 0;
   const m = (r.stdout || '').match(/Total reclaimed space:\s*([\d.]+\s*[KMGTP]?i?B)/i);
-  if (!m) return 0;
-  const s = m[1].trim().match(/^([\d.]+)\s*([KMGTP]?i?B)$/i);
-  if (!s) return 0;
-  const mult = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 };
-  return Math.round(parseFloat(s[1]) * (mult[s[2].toUpperCase().replace('I', '')] || 1));
+  return parseDockerSize(m?.[1]);
 }
 
 /** Run a batch, reporting progress per item. Progress carries the item id so

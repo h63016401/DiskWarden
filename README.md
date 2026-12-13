@@ -1,14 +1,14 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**2.2.0 stable** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**2.3.0 stable** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
-**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v2.2.0/DiskWarden-Setup-2.2.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v2.2.0) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v2.3.0/DiskWarden-Setup-2.3.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v2.3.0) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
-![The 2.2 overview shows a ring chart of reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
+![The 2.3 overview shows a ring chart of reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
-In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The ring shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 2.2 interface with sample data.
+In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The ring shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 2.3 interface with sample data.
 
 ## First scan
 
@@ -23,32 +23,56 @@ In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible 
 
 | Current version | What to do |
 | --- | --- |
-| New installation or 1.x | Download and run `DiskWarden-Setup-2.2.0.exe`. Upgrading from 1.x requires this one manual installation. |
-| Installed 2.0 or 2.1 build | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
-| Installed 2.2.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
+| New installation or 1.x | Download and run `DiskWarden-Setup-2.3.0.exe`. Upgrading from 1.x requires this one manual installation. |
+| Installed 2.0 through 2.2 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
+| Installed 2.3.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-![An upgrade from 2.1.0 to 2.2.0. The banner offers View release and Update & restart](docs/img/en/update.png)
+![An upgrade from 2.2.0 to 2.3.0. The banner offers View release and Update & restart](docs/img/en/update.png)
 
 The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
-> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-2.2.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
+> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-2.3.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
 
 ## Uninstall and leftovers
 
-Open **Apps** and search by name or publisher. The list uses Windows desktop app registrations. Sizes are estimates supplied by installers. A dash means the size is unavailable. For Microsoft Store apps and missing entries, open **Windows Settings**.
+Open **Apps** to browse Windows desktop apps by estimated size or name. Search by app or publisher. Icons come from local Windows icon resources, Windows Installer or the verified main executable. Initials appear when no icon is available. Check the publisher, version and location before uninstalling.
 
-![App list with installation details, Uninstall, Scan leftovers and Force remove](docs/img/en/apps.png)
+![Installed apps with local icons and the selected app's details](docs/img/en/apps.png)
 
-1. **Close the app and back up your work.** Check its name, publisher and installation path. **Scan leftovers** lets you preview folders while the app is still registered. Selection stays locked.
-2. **Try Uninstall first.** DiskWarden launches a supported app uninstaller or Windows Installer and scans when it exits. If Windows Settings or a separate wizard opens, finish there and click **Rescan** when you return. Reviewed apps remain available for follow-up scans during the session.
-3. **Use Force remove only if the uninstaller is broken.** This option is limited to verified, dedicated per-user EXE installations. Check the full path and size before confirming. DiskWarden moves the entire install folder to the Recycle Bin, then removes the matching per-user uninstall entry. Restoring the folder does not restore registration. You may need to reinstall.
-4. **Review each leftover.** Use the folder button to inspect the contents in Explorer. Some folders contain preferences, saved work or account data. All boxes start unchecked. Only the folders you select and confirm move to the Recycle Bin. Space is freed when you empty it.
+1. **Save your work, close the app and back up important files.** Choose **Scan leftovers** for a preview. Folders stay locked while the app is registered.
+2. **Try Uninstall first.** DiskWarden scans after the supported vendor uninstaller or Windows Installer exits. If Windows Settings or another wizard opens, finish there and return to **Rescan**. Use Windows Settings for Microsoft Store apps.
+3. **Use Force remove only for a broken uninstaller.** This requires a verified, dedicated per-user EXE folder with a matching name directly under `%LOCALAPPDATA%\Programs`. DiskWarden backs up the uninstall entry, quarantines the folder, then removes that specific per-user entry. It never kills processes, removes services or drivers, or sweeps the registry.
+4. **Inspect leftovers.** Open the folders in Explorer to check for saved work, settings and account data. Nothing starts selected. Quarantine requires confirmation. Scans expire after ten minutes and the targets are checked again before a move.
 
-![Possible leftovers with file counts, sizes, paths and a locked shared folder](docs/img/en/leftovers.png)
+![Leftover paths, file counts, sizes and a locked shared folder](docs/img/en/leftovers.png)
 
-The scan checks dedicated install folders and exact app names directly under Roaming, Local, LocalLow and ProgramData, including one publisher subfolder. Custom locations and different folder names can be missed. ProgramData, detected shared locations, links, protected AI data and incompletely scanned folders stay locked. Results expire after ten minutes. DiskWarden rechecks the files and registration before moving anything.
+### Batch uninstall
 
-Force removal requires a matching folder directly under `%LOCALAPPDATA%\Programs`. A detected running app or service there blocks removal. DiskWarden does not kill processes, uninstall services or drivers, or sweep the registry. For machine-wide installs and unsupported apps, use the vendor's tools or Windows Settings.
+Select up to 30 supported apps. Check the names and icons in the queue before confirming. Uninstallers run in selection order. Choose **Stop after this app** to finish early. A cancellation, restart request, remaining registration or other incomplete result stops subsequent actions. Review each app's leftovers individually. The queue never force-removes apps or quarantines files automatically.
+
+![Batch selection and ordered uninstall queue](docs/img/en/batch.png)
+
+### Orphan scan and file locks
+
+Each time the installed list loads, DiskWarden remembers app names, publishers and verified dedicated install paths locally. Later scans can find matching folders after a registration disappears. On first use it also checks the per-user Programs folder. Unregistered software may be portable, so unverified matches are read-only.
+
+Enter an exact app name or pick a folder to use its name. **Find** checks common locations, including dedicated installs and matching folders directly under Roaming, Local, LocalLow and ProgramData or one publisher folder down. Custom paths and other names may be missed. ProgramData, detected shared locations, protected data, links and incomplete scans stay locked.
+
+![Orphan scan distinguishes prior installations from unverified software](docs/img/en/orphans.png)
+
+Click **In use?** to see process names and IDs reported by Windows Restart Manager. DiskWarden checks up to 512 supported files per folder. Long paths and access restrictions may limit results. Save your work, close the listed apps and check again.
+
+![File lock report showing sample count, location, process name and PID](docs/img/en/locks.png)
+
+### Recovery
+
+Recovery shows the original location, timestamp, size, file count and outcome for each quarantined folder. Set reminders to 7, 14 or 30 days. The default is 14 days. **Expiry never deletes data automatically.** Quarantine and the Recycle Bin still occupy space. Recycle folders you no longer need, then empty the bin to release space.
+
+![Recovery shows space still occupied, due dates and restore or recycle actions](docs/img/en/recovery.png)
+
+- Recovery covers force-removed folders and quarantined leftovers from this version. It cannot undo vendor uninstallers, AI or standard cleanup, or removals made by earlier versions.
+- Existing paths, changed contents or a reinstalled app can block restoration. Restore settings before the install folder if both were quarantined. DiskWarden also attempts to restore the backed-up uninstall entry. You may need to reinstall if that fails.
+- The quarantine lives in `%LOCALAPPDATA%\DiskWarden-Recovery`. Windows protects the encrypted index and registration backups. Quarantined files retain their original contents. Moves must stay on one volume. Avoid editing or deleting this folder manually.
 
 ## AI storage
 
@@ -89,6 +113,8 @@ Open **AI storage → AI scan scope** to add model stores, opt projects into Git
 ### Docker & WSL
 
 ![Docker images, build cache, stopped containers, orphan volumes and a virtual disk with a What's inside button](docs/img/en/docker.png)
+
+**Build cache usage and reclaimable space are separate.** In the example, 12.6 GB is occupied and Docker reports 8.20 GB reclaimable. Only the latter counts toward Overview and selected cleanup estimates. Missing or zero estimates are excluded. Growth and size alerts still track total usage. Docker values in decimal GB and binary GiB are converted separately.
 
 Removing images can leave free space inside a WSL2 disk while Windows still sees a large VHDX file. Review Docker items first, then consider compaction to return unused space to Windows.
 
@@ -150,7 +176,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-2.2.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data.
+The local build creates `dist/DiskWarden-Setup-2.3.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>
@@ -158,7 +184,8 @@ The local build creates `dist/DiskWarden-Setup-2.2.0.exe` without publishing. `v
 | Run with `npm run` | Coverage |
 | --- | --- |
 | `icons`, `verify:icons` | Generate the ribbon W and its tray variants, then verify all ten embedded icon sizes in both Windows executables after packaging |
-| `verify:apps` | Uninstall, force removal, leftover selection, active apps, protected paths, changed and expired scans |
+| `verify:apps` | Local app icons, batch ordering, cancellation, orphan discovery, file holders, quarantine and recovery conflicts |
+| `verify:docker` | Cache bounds, zero and missing estimates, capacity units and growth tracking |
 | `verify:ai`, `verify:updates` | Cache eligibility, protected paths, expired scans, release channels and corrupted downloads |
 | `verify:compact`, `verify:compact-ui` | PowerShell quoting, elevated progress and status messages |
 | `verify:catalogue`, `verify:i18n`, `verify:theme` | Translation keys, placeholders, live language switching and contrast |

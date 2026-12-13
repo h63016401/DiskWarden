@@ -37,9 +37,11 @@ function threshold(value) {
   return Number.isFinite(value) && value >= 0.1 && value <= 1000 ? Math.round(value * 10) / 10 : 2;
 }
 
-function standardUsage(items) {
-  return Object.fromEntries(items.filter(i => !i.partial && sources.get(i.id) === i.group)
+function standardUsage(items,stats) {
+  const usage=Object.fromEntries(items.filter(i => !i.partial && sources.get(i.id) === i.group)
     .map(i => [i.id, i.size]));
+  if (stats?.buildCacheReclaimable!==undefined) usage['docker.buildcache']=stats.buildCache;
+  return usage;
 }
 
 function validValues(channel, raw) {

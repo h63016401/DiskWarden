@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import i18n from '../src/shared/i18n.js';
+import winApps from '../src/main/windows-apps.js';
+import appService from '../src/main/apps.js';
 import insights from '../src/main/insights.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const G = 2 ** 30;
 const day = 86400000;
-const when = new Date(2026, 11, 12, 10, 24).getTime();
+const when = new Date(2026, 11, 13, 10, 24).getTime();
 const gb = n => Math.round(n * G);
 const drive = { letter: 'C:', total: gb(952), free: gb(186) };
 const item = (id, size, risk = 'safe', extra = {}) => ({
@@ -18,7 +20,7 @@ const item = (id, size, risk = 'safe', extra = {}) => ({
   nameKey: 'item.' + id, detailKey: 'item.' + id + '.d', ...extra,
 });
 const items = [
-  item('docker.buildcache', 8.2, 'safe', { detailVars: { n: 126 } }),
+  item('docker.buildcache', 8.2, 'safe', { detailVars: { n: 126, total: '12.6 GB' } }),
   item('docker.image', 2.4, 'review', { nameKey: null, name: 'demo-api:build',
     detailVars: { id: 'afc2d8ed4053', created: '2026-11-28', shared: '814 MB' } }),
   item('docker.volumes.orphan', 1.2, 'danger'), item('docker.containers.stopped', 0.33, 'review'),
@@ -45,7 +47,7 @@ const ai = [
   group, modified: when - (i === 0 ? 14 : i + 1) * day, reclaimable: risk === 'safe' ? gb(size) : 0,
 }));
 const increases = [
-  ['Ollama', 'ai', 32.6, 8.4], ['docker.buildcache', 'docker', 8.2, 3.6],
+  ['Ollama', 'ai', 32.6, 8.4], ['docker.buildcache', 'docker', 12.6, 3.6],
   ['dev.npm', 'dev', 5.6, 1.5], ['win.temp.user', 'windows', 2.3, 0.46],
 ].map(([name, group, size, delta]) => ({
   name, group, size: gb(size), delta: gb(delta), from: when - day, at: when, alert: delta >= 2,
@@ -80,24 +82,46 @@ const groups = ['demo-video.mp4', 'sample.zip', 'design.png'].map((name, i) => (
 
 // Installed in the renderer before its first script. All paths above are display strings.
 const apps = [
-  ['Orbit Studio','Orbit Labs','4.6.2',3.78],
-  ['Pixel Forge','Northwind','5.1.3',2.36],
-  ['Waveform','Signal Audio','8.4',1.52],
-  ['Luma Desk','Luma Works','2.3',0.86],
-  ['Atlas Notes','Atlas Software','6.2',0.51],
-  ['Frame Capture','Frame Labs','4.7',0.35],
-  ['Ink Editor','Inkworks','2.4.1',0.23],
-  ['Boardwalk','Northwind','2.8',0.12],
-  ['Relay','Relay Systems','1.8',0.09],
+  ['Telegram Desktop','Telegram FZ-LLC','6.4.1',1.78],
+  ['Docker Desktop','Docker Inc.','4.52',1.63],
+  ['Blender','Blender Foundation','5.0',1.52],
+  ['Google Chrome','Google LLC','144.0',0.86],
+  ['GitHub Desktop','GitHub, Inc.','3.5',0.51],
+  ['OBS Studio','OBS Project','32.0',0.35],
+  ['VLC media player','VideoLAN','3.0',0.23],
+  ['Spotify','Spotify AB','1.2',0.12],
 ].map(([name,publisher,version,size],i)=>({
   id:String(i),name,publisher,version,size:gb(size),scope:'user',force:true,method:'exe',
   dir:`C:\\Users\\Demo\\AppData\\Local\\Programs\\${name}`,
 }));
+// Only the icons of these named examples may enter the fixture. Never
+// publish a machine's actual names, paths, versions, sizes or inventory.
+let demoIcons={};
+async function exampleIcons() {
+  const {read,icons,programs,user}=winApps.windowsApps();
+  const rows=await read();
+  const matches=apps.map(a=>rows.find(r=>r.name===a.name || r.name.startsWith(a.name+' ')));
+  const service=appService.createApps({read:async()=>matches.filter(Boolean),icons,programs,user});
+  const {items}=await service.list();
+  const images=await service.icons();
+  for (const app of apps) {
+    const found=items.find(a=>a.name===matches[Number(app.id)]?.name);
+    if (images[found?.id]) demoIcons[app.id]=images[found.id];
+  }
+  console.log(Object.keys(demoIcons).length,'sample icons');
+}
 const leftovers = [
-  {kind:'roaming',dir:'C:\\Users\\Demo\\AppData\\Roaming\\Orbit Studio',size:gb(.042),files:148,token:'r'},
-  {kind:'local',dir:'C:\\Users\\Demo\\AppData\\Local\\Orbit Studio',size:gb(.56),files:2150,token:'l'},
-  {kind:'shared',dir:'C:\\ProgramData\\Orbit Studio',locked:true},
+  {kind:'roaming',dir:'C:\\Users\\Demo\\AppData\\Roaming\\Telegram Desktop',size:gb(.042),files:148,token:'r'},
+  {kind:'local',dir:'C:\\Users\\Demo\\AppData\\Local\\Telegram Desktop',size:gb(.56),files:2150,token:'l'},
+  {kind:'shared',dir:'C:\\ProgramData\\Telegram Desktop',locked:true},
 ];
+const records=[
+  [apps[0],'local',leftovers[1].dir,.56,'held'],
+  [apps[2],'install',apps[2].dir,1.52,'held'],
+  [apps[5],'roaming','C:\\Users\\Demo\\AppData\\Roaming\\obs-studio',.16,'restored'],
+  [apps[6],'local','C:\\Users\\Demo\\AppData\\Local\\VLC media player',.091,'binned'],
+].map(([a,kind,dir,size,status],i)=>({id:String(i),name:a.name,dir,kind,size:gb(size),files:[2150,1293,199,421][i],
+  at:when-i*day*3,due:when+(14-i*3)*day,changed:i>1?when:undefined,status,registration:i===1}));
 
 function demo(data) {
   const noop = () => {};
@@ -106,8 +130,14 @@ function demo(data) {
     onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: noop,
     onDupProgress: noop, onAIProgress: noop, onScanStage: fn => { onStage = fn; return noop; },
     getCatalogues: async () => data.catalogues, getSettings: async () => data.settings,
-    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.2.0', phase: 'idle' }),
+    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.3.0', phase: 'idle' }),
     installedApps: async () => ({ items:data.apps }),
+    appIcons: async () => data.demoIcons,
+    appOrphans: async () => ({items:[{...data.apps[0],removed:true,locations:3},
+      {id:'portable',name:'Portable Studio',locations:1,uncertain:true,removed:true,publisher:''}]}),
+    appScan: async () => ({installed:false,items:data.leftovers}),
+    appLocks: async () => ({holders:[{name:'Preview',pid:4820}],checked:148,dir:data.leftovers[0].dir}),
+    appRecovery: async () => ({days:14,records:data.records}),
     appUninstall: async () => ({ installed:false, items:data.leftovers }),
     growth: async () => data.growth, onGrowth: noop,
     cleanHistory: async () => data.history, historySeries: async () => data.series,
@@ -135,7 +165,7 @@ async function capture(language, theme, subdir) {
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
       notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
     suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
-    apps, leftovers, history, series, ai, scan: { items, drive, when, docker: { available: true, stats: { running: 4 } } },
+    apps, leftovers, records, demoIcons, history, series, ai, scan: { items, drive, when, docker: { available: true, stats: { running: 4 } } },
     analysis: { ok: true, root: tree, dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
     duplicates: { ok: true, groups, wasted: groups.reduce((n, g) => n + g.size, 0) },
   };
@@ -180,10 +210,18 @@ async function capture(language, theme, subdir) {
     await shot('suggestions', "document.querySelector('[data-ai-tab=suggestions]').click()", '[data-suggestion]');
     await shot('apps', "selectView('apps')", '#appForce');
     await shot('leftovers', "$('appRemove').click(); $('cYes').click()", '#appRecycle');
+    await shot('batch', `document.querySelector('[data-app-tab=batch]').click();
+      for(const id of [2,5,6])document.querySelector('[data-app="'+id+'"]').click()`, '#batchStart');
+    await shot('orphans', `document.querySelector('[data-app-tab=orphans]').click();
+      setTimeout(()=>$('appScan').click(),60)`, '#appRecycle');
+    await resize(954);
+    await shot('locks', "document.querySelector('[data-locks]').click()", '.lock-list');
+    await resize(780);
+    await shot('recovery', "document.querySelector('[data-app-tab=recovery]').click()", '[data-restore]');
     await resize(1120);
     await shot('history', "selectView('history')", '#growthList .above');
     await resize(780);
-    await shot('update', `selectView('overview'); paintUpdate({current:'2.1.0',latest:'2.2.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
+    await shot('update', `selectView('overview'); paintUpdate({current:'2.2.0',latest:'2.3.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
   }
   win.destroy();
 }
@@ -191,6 +229,7 @@ async function capture(language, theme, subdir) {
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   if (!process.argv.includes('--light')) {
+    await exampleIcons().catch(()=>console.log('Local sample icons unavailable'));
     await capture('zh-TW', 'dark', '');
     await capture('en', 'dark', 'en');
   }

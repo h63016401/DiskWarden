@@ -57,6 +57,18 @@ test('2.2.0 upgrades 2.1.0 and explains the force removal limits in both languag
   assert.ok(args.includes('--latest'));
 });
 
+test('2.3.0 documents quarantine, icons and Docker estimates on the stable channel', async () => {
+  const current=metadata('2.3.0');
+  assert.equal(await decide(current,'current',responses({'releases/latest':{tag_name:'v2.2.0'}})),null);
+  const args=releaseArgs(current,'example/repo','current','checksum');
+  const notes=args[args.indexOf('--notes')+1];
+  for (const term of [current.filename,'DiskWarden 2.3.0 正式版','還原中心','應用程式圖示','Docker',
+    'Batch uninstall','Orphan scan','Update & restart','Recovery','v2.3.0/README.zh-TW.md','v2.3.0/README.md']) {
+    assert.ok(notes.includes(term),term);
+  }
+  assert.ok(args.includes('--latest'));
+});
+
 test('repeated builds preserve published files, stale builds cannot publish', async () => {
   const get = responses({ 'releases/tags/v2.0.0': { draft: false } });
   assert.match(await decide(stable, 'current', get), /already published/);

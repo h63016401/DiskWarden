@@ -434,7 +434,7 @@ async function doScan({ force = false } = {}) {
       const res = filterScan(await scanner.scanAll(stage=>win?.webContents.send('scan:stage',stage)));
       lastScan = res;
       refreshTray();
-      await monitor.record('standard', standardUsage(res.items));
+      await monitor.record('standard', standardUsage(res.items,res.docker?.stats));
       if (res.drive) {
         const sources = {docker:0,windows:0,dev:0};
         for (const item of res.items) {
@@ -504,11 +504,20 @@ function startSampling() {
 
 // -------------------------------------------------------------------- ipc ---
 
-const { protection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
+const vault=path.join(TEST_PROFILE || process.env.LOCALAPPDATA || USER_DIR,'DiskWarden-Recovery');
+const { protection:aiProtection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
   settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE, monitor,
 });
 ipcMain.handle('growth:read', () => monitor.report());
-require('./apps-ipc')({window:()=>win,profile:TEST_PROFILE,protection,registerFileAction});
+function protection() {
+  const ai=aiProtection(),root=vault.toLowerCase();
+  return (p,recursive=false)=>{
+    const key=path.resolve(p).toLowerCase();
+    return ai(p,recursive) || key===root || key.startsWith(root+path.sep) ||
+      (recursive && root.startsWith(key.endsWith(path.sep)?key:key+path.sep));
+  };
+}
+require('./apps-ipc')({window:()=>win,profile:TEST_PROFILE,protection,registerFileAction,vault});
 
 function filterScan(scan) {
   const protectedPath=protection();

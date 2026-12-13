@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { run } = require('./util');
 
@@ -9,11 +10,24 @@ const registry = String.raw`
 $parent = 'Software\Microsoft\Windows\CurrentVersion\Uninstall'
 function ReadEntry($k, $scope) {
   $release = [string]$k.GetValue('ReleaseType')
+  $icon = [string]$k.GetValue('DisplayIcon')
+  $id = $k.Name.Split('\')[-1]
+  if (!$icon -and $k.GetValue('WindowsInstaller') -eq 1 -and $id -match '^\{[a-f0-9-]{36}\}$') {
+    $g = $id -replace '[{}-]',''
+    if ($g.Length -eq 32) {
+      $code = -join $g[7..0+11..8+15..12+17,16,19,18,21,20,23,22,25,24,27,26,29,28,31,30]
+      foreach ($base in 'HKEY_CURRENT_USER\Software\Microsoft\Installer','HKEY_CLASSES_ROOT\Installer') {
+        $icon = [string][Microsoft.Win32.Registry]::GetValue("$base\Products\$code",'ProductIcon','')
+        if ($icon) { break }
+      }
+    }
+  }
   [pscustomobject]@{
     scope=$scope; key=$k.Name.Split('\')[-1]
     name=[string]$k.GetValue('DisplayName'); publisher=[string]$k.GetValue('Publisher')
     version=[string]$k.GetValue('DisplayVersion'); size=[double]$k.GetValue('EstimatedSize',0)*1024
     location=[string]$k.GetValue('InstallLocation'); command=[string]$k.GetValue('UninstallString')
+    icon=$icon
     msi=($k.GetValue('WindowsInstaller') -eq 1)
     hasChildren=($k.SubKeyCount -gt 0)
     hidden=($k.GetValue('SystemComponent') -eq 1 -or $k.GetValue('NoRemove') -eq 1 -or
@@ -39,20 +53,53 @@ $rows = foreach ($scope in 'user','machine','machine32') {
 ConvertTo-Json -InputObject @($rows) -Compress
 `;
 
-// Only the exact, now orphaned, current-user entry. DeleteSubKey refuses
-// nested keys. No administrative elevation or recursive registry cleanup.
-const forget = registry + String.raw`
-$a = $env:DW_APP_ENTRY | ConvertFrom-Json
-if ($a.scope -ne 'user' -or !$a.key -or $a.key.Contains('\') -or !$env:DW_APP_DIR -or
-    (Test-Path -LiteralPath $env:DW_APP_DIR -ErrorAction Stop)) { throw 'Not orphaned' }
-$top = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($parent,$true)
+// Only one current-user uninstall entry, without subkeys. Preserve value
+// types and unexpanded strings. No .reg imports, elevated or recursive writes.
+const registration = registry + String.raw`
+$inputData = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$a = $inputData.entry
+if ($a.scope -ne 'user' -or !$a.key -or $a.key.Contains('\') -or $a.msi -or $a.hidden) { throw 'Invalid entry' }
+$top = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($parent,($inputData.mode -ne 'backup'))
 $k = $top.OpenSubKey($a.key)
+if ($inputData.mode -eq 'restore') {
+  if ($k -or !(Test-Path -LiteralPath $inputData.dir -PathType Container)) { throw 'Conflict' }
+  $k = $top.CreateSubKey($a.key)
+  try {
+    foreach ($v in $inputData.values) {
+      $data = switch ($v.kind) {
+        'DWord' { [int]$v.value }
+        'QWord' { [long]$v.value }
+        'MultiString' { ,([string[]]$v.value) }
+        'Binary' { ,([Convert]::FromBase64String($v.value)) }
+        'String' { [string]$v.value }
+        'ExpandString' { [string]$v.value }
+        default { throw 'Unsupported value type' }
+      }
+      $k.SetValue($v.name,$data,[Microsoft.Win32.RegistryValueKind]$v.kind)
+    }
+  } finally { $k.Close(); $top.Close() }
+  'true'
+  return
+}
 $b = ReadEntry $k 'user'
 foreach ($prop in $b.psobject.Properties) {
   if ($prop.Value -cne $a.($prop.Name)) { throw 'Changed' }
 }
 if ($k.SubKeyCount -or $b.msi -or $b.hidden) { throw 'Protected' }
+$values = foreach ($name in ($k.GetValueNames() | Sort-Object)) {
+  $kind = $k.GetValueKind($name).ToString()
+  $value = $k.GetValue($name,$null,'DoNotExpandEnvironmentNames')
+  if ($kind -eq 'Binary') { $value = [Convert]::ToBase64String($value) }
+  elseif ($kind -eq 'MultiString') { $value = [string[]]$value }
+  elseif ($kind -in 'String','DWord','QWord','ExpandString') { $value = [string]$value }
+  else { throw 'Unknown type' }
+  [pscustomobject]@{name=$name;kind=$kind;value=$value}
+}
 $k.Close()
+$copy = ConvertTo-Json -InputObject @($values) -Depth 6 -Compress
+if ($inputData.mode -eq 'backup') { $copy; return }
+if ($inputData.mode -ne 'forget' -or !$inputData.dir -or (Test-Path -LiteralPath $inputData.dir) -or
+    $copy -cne (ConvertTo-Json -InputObject @($inputData.values) -Depth 6 -Compress)) { throw 'Changed' }
 $top.DeleteSubKey($a.key)
 $top.Close()
 'true'
@@ -73,6 +120,28 @@ async function query(script, env = process.env) {
   return JSON.parse(result.stdout);
 }
 
+const resources=fs.readFileSync(path.join(__dirname,'app-resources.ps1'),'utf8');
+function request(script, data) {
+  // Use a fixed command and send UTF-8 JSON on stdin. Large paths, icon lists
+  // and registry data never appear in the command line.
+  const source='$ErrorActionPreference="Stop";[Console]::InputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);'+script;
+  return new Promise((resolve,reject)=>{
+    const child=spawn(path.join(system32,'WindowsPowerShell','v1.0','powershell.exe'),
+      ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(source,'utf16le').toString('base64')],
+      {windowsHide:true,timeout:45000,stdio:['pipe','pipe','ignore']});
+    let output='';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data',s=>{output+=s;});
+    child.on('error',reject);
+    child.stdin.on('error',reject);
+    child.on('close',code=>{
+      if (code) return reject(Error('Windows operation failed'));
+      try { resolve(JSON.parse(output)); } catch (e) { reject(e); }
+    });
+    child.stdin.end(JSON.stringify(data));
+  });
+}
+
 function launch({ exe, args }) {
   return new Promise((resolve,reject) => {
     const child = spawn(exe, args, { shell:false, stdio:'ignore', cwd:path.dirname(exe) });
@@ -90,7 +159,11 @@ function windowsApps(shell) {
     msiexec:path.join(system32,'msiexec.exe'),
     read:() => query(inventory),
     active:() => query(activity),
-    forget:(entry,dir) => query(forget,{ ...e, DW_APP_ENTRY:JSON.stringify(entry), DW_APP_DIR:dir }),
+    icons:items=>request(resources,{mode:'icons',items}),
+    holders:items=>request(resources,{mode:'holders',items}),
+    backup:entry=>request(registration,{mode:'backup',entry}),
+    forget:(entry,dir,values)=>request(registration,{mode:'forget',entry,dir,values}),
+    restore:(entry,dir,values)=>request(registration,{mode:'restore',entry,dir,values}),
     launch, trash:p => shell.trashItem(p),
     reveal:p => shell.showItemInFolder(p),
     settings:() => shell.openExternal('ms-settings:appsfeatures'),

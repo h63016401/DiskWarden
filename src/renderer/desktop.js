@@ -36,7 +36,9 @@ const desktop = (() => {
     sources=Object.keys(icons).map((id,i)=>{
       const local=id==='ai' ? ai?.items||[] : items.filter(x=>x.group===id || id==='docker' && x.group==='vhdx');
       const value=sum(local,id==='ai'?'reclaimable':'size');
-      const measured=id==='docker' && vhdx ? vhdx : sum(local,'size');
+      const stats=scan?.docker?.stats;
+      const cacheInUse=(stats?.buildCache||0)-(stats?.buildCacheReclaimable??stats?.buildCache??0);
+      const measured=id==='docker' ? vhdx || value+cacheInUse : sum(local,'size');
       return {id, value, measured, color:`var(--chart${i})`, ready:id==='ai'?!!ai:!!scan};
     });
     total=sum(sources,'value');

@@ -45,6 +45,7 @@ async function fixture(t, changes={}) {
       state.rows=[];
     },
   };
+  io.hold=({dir})=>io.trash(dir);
   const service=createApps(io);
   const item=(await service.list()).items[0];
   return {state,raw,service,item,id:item?.id,paths,put,io,exe,root};
@@ -215,6 +216,163 @@ test('a later failed move reports partial success and never retries automaticall
   assert.deepEqual(state.moved,[paths.roaming]);
   assert.equal((await service.recycle(id,tokens)).error,'stale');
   assert.ok(fs.existsSync(paths.local));
+});
+
+async function withVault(t) {
+  const f=await fixture(t);
+  const {io,root,state}=f;
+  io.vault=path.join(root,'Recovery');
+  io.seal=s=>Buffer.from(s);
+  io.open=b=>b.toString();
+  io.backup=async row=>[row];
+  io.restore=async (row,p,values)=>{
+    assert.deepEqual(values,[row]);
+    assert.ok(fs.existsSync(path.join(p,'studio.exe')));
+    state.rows=[row];
+  };
+  io.trash=async p=>{
+    assert.equal(path.dirname(path.dirname(p)),io.vault);
+    fs.renameSync(p,path.join(root,'bin'));
+  };
+  const service=createApps(io);
+  const {items:[{id}]}=await service.list();
+  const force=async()=>service.force(id,(await service.scan(id)).force);
+  return {...f,service,id,force};
+}
+
+test('quarantine survives restart, restores folder plus registration and never replays',async t=>{
+  const {force,io,state,paths}=await withVault(t);
+  assert.equal((await force()).notice,'forced');
+  assert.equal(state.rows.length,0);
+  assert.ok(!fs.existsSync(paths.install));
+  const again=createApps(io);
+  const {records:[record]}=await again.recovery();
+  assert.equal(record.registration,true);
+  assert.equal(record.size,8);
+  assert.equal((await again.recover(record.id,'restore')).notice,'restored');
+  assert.equal(state.rows.length,1);
+  assert.equal((await again.recover(record.id,'restore')).error,'stale');
+  assert.equal((await again.recover(paths.install,'bin')).error,'stale');
+});
+
+test('refuses restore collisions and changes to quarantined data',async t=>{
+  const {force,io,service,paths,put}=await withVault(t);
+  await force();
+  const {records:[r]}=await service.recovery();
+  fs.mkdirSync(paths.install);
+  assert.equal((await service.recover(r.id,'restore')).error,'conflict');
+  fs.rmdirSync(paths.install);
+  put(path.join(io.vault,r.id,path.basename(r.dir),'other.txt'));
+  assert.equal((await service.recover(r.id,'bin')).error,'conflict');
+  assert.equal((await service.recover(r.id,'restore')).error,'conflict');
+});
+
+test('failed backup prevents a move, failed registration restore is recoverable',async t=>{
+  const {io,force,service,paths}=await withVault(t);
+  const backup=io.backup;
+  io.backup=async()=>{throw Error('backup unavailable');};
+  assert.equal((await force()).error,'denied');
+  assert.ok(fs.existsSync(paths.install));
+  io.backup=backup;
+  await force();
+  const restore=io.restore;
+  io.restore=async()=>{ throw Error('locked'); };
+  const {records:[r]}=await service.recovery();
+  assert.equal((await service.recover(r.id,'restore')).notice,'registration');
+  assert.ok(fs.existsSync(paths.install));
+  io.restore=restore;
+  assert.equal((await service.recover(r.id,'restore')).notice,'restored');
+});
+
+test('only specific retention windows allowed, expiry does not destroy data',async t=>{
+  const {force,state,service,root}=await withVault(t);
+  await force();
+  assert.equal((await service.recovery(0)).error,'stale');
+  for (const n of [30,14,7]) assert.equal((await service.recovery(n)).days,n);
+  state.time+=8*86400000;
+  const {records:[r]}=await service.recovery();
+  assert.ok(r.expired);
+  assert.equal((await service.recover(r.id,'bin')).notice,'binned');
+  assert.ok(fs.existsSync(path.join(root,'bin','studio.exe')));
+});
+
+test('missing registrations are rediscovered on restart, uncertain folders stay read-only',async t=>{
+  const {io,state,paths,put}=await withVault(t);
+  state.rows=[];
+  const service=createApps(io);
+  await service.list();
+  put(path.join(io.user,'Other Viewer','main.exe'));
+  assert.equal((await service.orphans('../unsafe')).error,'badName');
+  const {items}=await service.orphans();
+  const portable=items.find(i=>i.uncertain);
+  const known=items.find(i=>!i.uncertain);
+  assert.ok(known && portable);
+  const result=await service.scan(portable.id);
+  assert.ok(result.items[0].locked);
+  assert.equal((await service.recycle(portable.id,[result.items[0].token])).error,'stale');
+  assert.equal((await service.uninstall(portable.id)).installed,false);
+  assert.ok((await service.scan(known.id)).items.some(i=>!i.locked && i.dir===paths.local));
+  assert.ok((await service.list()).items.length===0);
+  const manual=await service.orphans('Other Viewer');
+  assert.equal(manual.items.length,1);
+  assert.ok(manual.items[0].uncertain);
+});
+
+test('queue runs in order and stops on cancellation or manual stop',async t=>{
+  const {io,service,state,raw,exe}=await fixture(t);
+  state.rows=[raw,{...raw,key:'second',name:'Second'},{...raw,key:'third',name:'Third'}];
+  const ids=(await service.list()).items.map(a=>a.id);
+  const started=[];
+  const progress=p=>started.push(p.id);
+  let count=0;
+  io.launch=async cmd=>{
+    assert.equal(cmd.exe,exe);
+    if (count++) return 1602;
+    state.rows=state.rows.filter(row=>row.name!=='Sample Studio');
+    return 0;
+  };
+  const run=await service.queue(ids,progress,()=>false);
+  assert.deepEqual(started,ids.slice(0,2));
+  assert.deepEqual(run.entries.map(e=>e.status),['removed','cancelled']);
+  assert.equal(run.skipped,1);
+  assert.equal((await service.queue(ids,progress,()=>true)).skipped,3);
+  assert.equal((await service.queue([ids[0],ids[0]],progress,()=>false)).error,'stale');
+  assert.equal((await service.queue([ids[0],'unknown'],progress,()=>false)).error,'stale');
+});
+
+test('lock checks are bound to the scanned folder and reject changed data',async t=>{
+  const {service,id,io,paths,put}=await fixture(t);
+  io.holders=async files=>{
+    assert.ok(files.every(f=>path.dirname(f)===paths.roaming));
+    return [{name:'Reader',pid:27}];
+  };
+  const token=(await service.scan(id)).items.find(i=>i.kind==='roaming').token;
+  const report=await service.locks(id,token);
+  assert.equal(report.holders[0].pid,27);
+  assert.equal(report.checked,1);
+  assert.equal((await service.locks(id,paths.local)).error,'stale');
+  put(path.join(paths.roaming,'new'));
+  assert.equal((await service.locks(id,token)).error,'stale');
+});
+
+test('DisplayIcon accepts signed resource indexes but no remote or executable commands',()=>{
+  const {iconPath}=require('../src/main/app-icons');
+  assert.deepEqual(iconPath('"C:\\Apps\\Example.dll",-12'),{file:'C:\\Apps\\Example.dll',index:-12});
+  for (const input of ['\\\\server\\share\\app.exe','C:\\x.exe /silent','http://example.org/app.ico',
+    'C:\\dir\\..\\secret.ico','C:\\folder\\icon.bat']) assert.equal(iconPath(input),undefined);
+});
+
+test('Windows reads real PE artwork and identifies a file opened by this test',{skip:process.platform!=='win32'},async t=>{
+  const w=require('../src/main/windows-apps').windowsApps();
+  const icons=await w.icons([{id:'test',files:[{file:process.execPath,index:0}]}]);
+  assert.match(icons.test,/^iVBORw0KGgo/);
+  const {paths}=await fixture(t);
+  const p=path.join(paths.local,'data.txt');
+  const fd=fs.openSync(p,'r');
+  try {
+    const processes=await w.holders([p]);
+    assert.ok(processes.some(r=>r.pid===process.pid));
+  } finally { fs.closeSync(fd); }
 });
 
 test('self, hidden and non-removable entries stay off the list',async t=>{

@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { run, psJson, docker, parseDockerSize, expand } = require('./util');
+const { run, psJson, docker, parseDockerSize, expand, bytes } = require('./util');
 
 // ----------------------------------------------------------------- docker ---
 
@@ -20,7 +20,12 @@ async function dockerAvailable() {
   return Boolean(r && !r.failed && r.stdout.trim());
 }
 
-/** docker system df -v, parsed into precise numbers. */
+function cacheUsage(row) {
+  const total=parseDockerSize(row.Size);
+  const reclaimable=Math.min(total,parseDockerSize(row.Reclaimable));
+  return {total,reclaimable};
+}
+
 async function scanDocker() {
   const items = [];
   const stats = { running: 0, total: 0, images: 0, volumes: 0, buildCache: 0 };
@@ -33,18 +38,20 @@ async function scanDocker() {
     for (const line of bc.stdout.split('\n').filter(Boolean)) {
       try {
         const row = JSON.parse(line);
-        const reclaim = parseDockerSize(String(row.Reclaimable || '').split(' ')[0]);
+        const reclaim = parseDockerSize(row.Reclaimable);
         const size = parseDockerSize(row.Size);
         if (row.Type === 'Build Cache') {
-          stats.buildCache = size;
-          if (size > 0) {
+          const cache=cacheUsage(row);
+          stats.buildCache = cache.total;
+          stats.buildCacheReclaimable = cache.reclaimable;
+          if (cache.reclaimable > 0) {
             items.push({
               id: 'docker.buildcache',
               group: 'docker',
               nameKey: 'item.docker.buildcache',
               detailKey: 'item.docker.buildcache.d',
-              detailVars: { n: row.TotalCount || 0 },
-              size,
+              detailVars: { n: row.TotalCount || 0, total:bytes(cache.total) },
+              size:cache.reclaimable,
               risk: 'safe',
             });
           }
@@ -570,6 +577,6 @@ async function scanAll(onStage=()=>{}) {
 }
 
 module.exports = {
-  scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside,
+  scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside, cacheUsage,
   containersWithoutRestartPolicy, dockerAvailable, WIN_TARGETS,
 };

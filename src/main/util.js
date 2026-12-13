@@ -69,13 +69,11 @@ function bytes(n) {
 
 /** Docker prints sizes like "12.4GB", "907.8MB", "0B". */
 function parseDockerSize(s) {
-  if (!s) return 0;
-  const m = String(s).trim().match(/^([\d.]+)\s*([KMGTP]?i?B)$/i);
+  const m = String(s || '').trim().match(/^(\d+(?:\.\d+)?)\s*([KMGTP]?)(i?)B(?:\s+\(\d+(?:\.\d+)?%\))?$/i);
   if (!m) return 0;
-  const n = parseFloat(m[1]);
-  const unit = m[2].toUpperCase().replace('I', '');
-  const mult = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4, PB: 1024 ** 5 };
-  return Math.round(n * (mult[unit] || 1));
+  const unit = ' KMGTP'.indexOf(m[2].toUpperCase());
+  const n = Math.round(Number(m[1]) * (m[3] ? 1024 : 1000) ** unit);
+  return Number.isSafeInteger(n) ? n : 0;
 }
 
 const expand = (p) =>

@@ -116,11 +116,11 @@ const en = {
   'notif.lowTitle': 'Disk space is low',
   'notif.lowBody': '{letter} has {free} left ({pct}%). {reclaim} can be reclaimed.',
   'notif.cacheTitle': 'Docker build cache is large',
-  'notif.cacheBody': 'The build cache has reached {size} and can be safely cleared.',
+  'notif.cacheBody': 'Build cache occupies {size}. Review reclaimable space in Docker.',
 
   // scan item names
   'item.docker.buildcache': 'Docker build cache',
-  'item.docker.buildcache.d': '{n} records · rebuilt automatically on the next build',
+  'item.docker.buildcache.d': '{n} records · {total} total · only reclaimable cache is counted',
   'item.docker.images.unused': 'Unused images',
   'item.docker.images.unused.d': '{active} of {total} images in use',
   'item.docker.volumes.orphan': 'Orphan volumes',
@@ -436,10 +436,10 @@ const zhTW = {
   'notif.lowTitle': '磁碟空間偏低',
   'notif.lowBody': '{letter} 只剩 {free}（{pct}%），可回收 {reclaim}。',
   'notif.cacheTitle': 'Docker 建置快取偏大',
-  'notif.cacheBody': '建置快取已達 {size}，可安全清除。',
+  'notif.cacheBody': '建置快取已佔 {size}，請到 Docker 查看可回收容量。',
 
   'item.docker.buildcache': 'Docker 建置快取',
-  'item.docker.buildcache.d': '{n} 筆 · 下次建置會自動重建',
+  'item.docker.buildcache.d': '{n} 筆 · 共佔 {total} · 只計入可回收部分',
   'item.docker.images.unused': '未使用的映像',
   'item.docker.images.unused.d': '{total} 個映像中，{active} 個使用中',
   'item.docker.volumes.orphan': '孤兒 Volume',

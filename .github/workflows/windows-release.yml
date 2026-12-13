@@ -44,6 +44,7 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      - run: npm run verify:docker
       - run: npm run verify:apps
         env:
           TEMP: ${{ runner.temp }}

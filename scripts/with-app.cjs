@@ -71,6 +71,7 @@ async function waitForCdp(timeoutMs = 60000) {
       'demo/playwright-report/screenshots/sample.png':'test',
       'demo/temp_debug.py':'script',
       'Programs/Sample Studio/Sample.exe':'fixture',
+      'Programs/Portable Demo/Tool.exe':'unregistered',
       'Programs/Sample Studio/Uninstall.exe':'dummy',
       'roaming/Sample Studio/config.json':'{}',
     })) {
