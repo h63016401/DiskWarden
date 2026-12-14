@@ -21,7 +21,7 @@
     picked: new Set(), // file paths ticked for the recycle bin
     pickedProj: new Set(), // project dirs ticked for removal
     running: false,
-    tab: 'folders',
+    tab: 'folders',physical:false,snapshots:[],sessions:[],parents:[],
   };
 
   // app.js owns translation and byte formatting; borrow rather than duplicate.
@@ -176,6 +176,7 @@
   async function loadInto(node) {
     const r = await window.dw.analyzeSubtree(node.path, RINGS + 1);
     if (!r?.ok || !r.node) return;
+    metric(r.node);
     node.children = r.node.children || [];
     node.more = false;
   }
@@ -183,6 +184,7 @@
   function applyFocus(node) {
     A.focus = node;
     A.trail = trailTo(node);
+    snapshotControls();
     paintChart();
     paintFolders();
   }
@@ -191,7 +193,7 @@
   // same tick as before; only a node that needs fetching goes through a
   // promise.
   function focusNode(node) {
-    if (incomplete(node, RINGS)) {
+    if (!A.saved && incomplete(node, RINGS)) {
       loadInto(node).then(() => applyFocus(node));
       return;
     }
@@ -201,6 +203,12 @@
   function paintCrumbs() {
     const box = $('anCrumbs');
     box.innerHTML = '';
+    for(const ancestor of A.parents){
+      const up=document.createElement('button');
+      up.className='crumb';up.textContent=ancestor.name+' ›';up.title=ancestor.path;
+      up.onclick=()=>runScan(ancestor.path,{recall:A.sessions.includes(ancestor.path)});
+      box.appendChild(up);
+    }
     A.trail.forEach((n, i) => {
       if (i) {
         const sep = document.createElement('span');
@@ -222,12 +230,14 @@
 
   function paintFolders() {
     const list = $('anFolders');
-    const kids = (A.focus?.children || []).slice(0, 60);
+    const kids = [...(A.focus?.children || [])];
+    if($('folderOrder').value==='name') kids.sort((a,b)=>a.name.localeCompare(b.name));
+    kids.length=Math.min(kids.length,200);
     if (!kids.length) {
       list.innerHTML = `<div class="empty">${esc(t('an.noSub'))}</div>`;
       return;
     }
-    const max = kids[0].size || 1;
+    const max = Math.max(1,...kids.map(k=>k.size));
     const deltas = A.diff?.deltaByPath || null;
     list.innerHTML = kids
       .map((c, i) => {
@@ -241,7 +251,7 @@
         return `<div class="an-row an-share stagger" style="--i:${Math.min(i, 14)};--w:${(c.size / max) * 100}%" data-path="${esc(c.path)}">
           <span class="an-dot" style="background:${window.Sunburst.segColor(0, i, false)}"></span>
           <div><div class="an-row-name">${esc(c.name)}${badge}</div>
-               <div class="an-row-sub">${pct}% · ${t('an.filesN', { n: c.files })}</div></div>
+               <div class="an-row-sub">${pct}% · ${t('an.filesN', { n: c.files })} ${esc(indicators(c))}</div></div>
           ${rowActs(c.path)}
           <span class="an-row-size">${bytes(c.size)}</span>
         </div>`;
@@ -252,7 +262,7 @@
       row.addEventListener('click', (e) => {
         if (handleRowAct(e)) return;
         const n = findNode(A.tree, row.dataset.path);
-        if (canDrill(n)) focusNode(n);
+        if (n) focusNode(n);
       });
     });
   }
@@ -429,12 +439,15 @@
     const when = new Date(A.diff.prevAt).toLocaleString(window.DW.lang(), { dateStyle: 'medium', timeStyle: 'short' });
     const tot = A.diff.total;
     stat.innerHTML = `${esc(t('an.chg.since', { when }))} <span class="delta ${tot > 0 ? 'up' : tot < 0 ? 'down' : ''}">${esc(signed(tot))}</span>`;
+    if(tot===null) stat.textContent=t('snap.partial');
+    if(A.to!==A.snapshots.at(-1)?.id) stat.textContent+=' · '+t('snap.older');
     const rows = (A.diff.changes || []).filter((c) => Math.abs(c.delta) >= 1048576);
     if (!rows.length) {
       list.innerHTML = `<div class="empty">${esc(t('an.chg.none'))}</div>`;
       return;
     }
-    const max = Math.abs(rows[0].delta) || 1;
+    if($('snapSort').value==='delta') rows.sort((x,y)=>y.delta-x.delta);
+    const max = Math.max(1,...rows.map(r=>Math.abs(r.delta)));
     list.innerHTML = rows
       .map((c, i) => {
         const dir = c.delta > 0 ? 'up' : 'down';
@@ -456,7 +469,8 @@
         if (handleRowAct(e)) return;
         // Jump the chart to the folder, when it is still in the tree.
         const n = findNode(A.tree, row.dataset.path);
-        if (canDrill(n)) {
+        if (!n) window.DW.showBanner(t('snap.location'));
+        else {
           focusNode(n);
           switchTab('folders');
         }
@@ -539,14 +553,24 @@
   function setRunning(on) {
     A.running = on;
     $('anLive').hidden = !on;
+    $('anGrid').inert=on;
+    $('scanControls').inert=on;
+    $('scanSessions').inert=on;
+    A.paused=false;
+    $('anPause').hidden=!on;
+    $('anPause').textContent=t('snap.pause');
+    $('anLive').classList.remove('paused');
     $('btnAnCancel').hidden = !on;
     $('btnPickFolder').disabled = on;
     $('btnScanDrive').disabled = on;
     document.querySelectorAll('#anRecentChips .chip').forEach((c) => { c.disabled = on; });
   }
 
-  async function runScan(root) {
-    if (!root) return;
+  async function runScan(root,{branch=false,recall=false}={}) {
+    if (!root || A.running) return;
+    const scroller=$('anPane-folders'),scroll=scroller.scrollTop;
+    const parentTrail=branch?[...A.parents,...A.trail.slice(0,-1).map(n=>({path:n.path,name:n.name}))]:[];
+    $('batchRows').replaceChildren();$('anBatches').hidden=true;
     A.picked.clear();
     A.pickedProj.clear();
     syncPicked();
@@ -555,7 +579,9 @@
     $('anLiveText').textContent = t('an.starting');
     $('anLivePath').textContent = root;
 
-    const res = await window.dw.analyzeStart(root, 4);
+    let res;
+    try{ res=await (recall?window.dw.analyzeRecall(root):window.dw.analyzeStart(root,4)); }
+    catch(e){res={ok:false,errorText:e.message};}
     setRunning(false);
 
     if (!res.ok) {
@@ -564,7 +590,22 @@
       return;
     }
 
+    A.saved=!!res.saved;
+    A.parents=parentTrail;
+    A.sessions=res.recentRoots||A.sessions;
+    $('scanSessions').hidden=A.sessions.length<2;
+    $('scanSessions').innerHTML=esc(t('snap.open'))+' '+A.sessions.map((p,n)=>`<button data-session="${n}" title="${esc(p)}" ${root===p?'disabled':''}>${esc(tailPath(p,24))}</button>`).join('');
+    $('scanSessions').onclick=e=>{
+      const p=A.sessions[Number(e.target.dataset.session)];
+      if(p) runScan(p,{recall:true});
+    };
+    A.snapshots=res.snapshots||[];
+    A.from=res.from;A.to=res.to;
     A.tree = res.root;
+    metric(A.tree);
+    $('scanControls').hidden=false;
+    for(const tab of document.querySelectorAll('.an-tab')) tab.hidden=A.saved && !['folders','changes'].includes(tab.dataset.antab);
+    if(A.saved || branch) switchTab('folders');
     A.largest = res.largest || [];
     A.extensions = res.extensions || [];
     A.projects = res.projects || [];
@@ -573,7 +614,7 @@
     A.lastStats = res.stats;
     $('anDupStat').textContent = t('an.dupCandidates', { n: res.dupCandidates || 0 });
     $('anGrid').hidden = false;
-    $('anTotal').textContent = bytes(res.stats.bytes);
+    $('anTotal').textContent = bytes(A.tree.size);
     $('anSub').textContent = t('an.summary', {
       files: res.stats.files.toLocaleString(),
       dirs: res.stats.dirs.toLocaleString(),
@@ -588,6 +629,9 @@
     if (chgTab) chgTab.dataset.badge = A.diff && A.diff.total ? (A.diff.total > 0 ? '▲' : '▼') : '';
 
     focusNode(A.tree);
+    if(A.saved) $('anSub').textContent=t('snap.saved');
+    if(A.physical) await refreshDiff();
+    scroller.scrollTop=branch?scroll:0;
     paintFiles();
     paintTypes();
     paintProjects();
@@ -609,7 +653,116 @@
     });
   }
 
+  const label=x=>(x.name||new Date(x.at).toLocaleString(window.DW.lang(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}))+(x.partial?' *':'');
+  function indicators(node){
+    const notes=[];
+    if(node.partial) notes.push(t('snap.partial'));
+    if(node.attrUnknown) notes.push(t('snap.attrs'));
+    for(const [key,n] of [['links',node.links],['online',node.cloud],['sparse',node.sparse]])
+      if(n) notes.push(t('snap.'+key,{n}));
+    return notes.join(' · ');
+  }
+  function metric(node){
+    node.logical??=node.size;
+    node.size=A.physical?(node.allocated??node.logical):node.logical;
+    for(const c of node.children||[]) metric(c);
+    node.children?.sort((x,y)=>y.size-x.size);
+  }
+  function snapshotControls(){
+    const rows=A.snapshots||[];
+    const index=rows.findIndex(r=>r.id===A.to);
+    for(const [id,items,value] of [['snapFrom',rows.slice(0,Math.max(index,0)),A.from],['snapTo',rows.length>1?rows.slice(1):rows,A.to]]){
+      const field=$(id);
+      field.replaceChildren(...items.map(r=>new Option(label(r),r.id,false,r.id===value)));
+      field.disabled=!items.length;
+      field.title=items.length?new Date(items.find(x=>x.id===value)?.at||items[0].at).toLocaleString(window.DW.lang()):'';
+    }
+    $('nameSnap').disabled=!rows.length;
+    $('scanNotice').textContent=[A.saved?t('snap.saved'):'',rows.length?'':t('snap.nodata'),indicators(A.focus||A.tree)].filter(Boolean).join(' · ');
+  }
+  async function refreshDiff(){
+    const {from,to,physical}=A;
+    const diff=from?await window.dw.analyzeCompare(from,to,physical):null;
+    if(A.from!==from || A.to!==to || physical!==A.physical) return;
+    A.diff=diff;
+    paintChanges();
+    paintFolders();
+  }
+  function preview(branch){
+    if(!branch || !A.running) return;
+    $('anBatches').hidden=false;
+    const row=document.createElement('details');
+    row.innerHTML=`<summary><b>${esc(tailPath(branch.path,58))}</b> · ${bytes(branch.size)} ${branch.partial?esc(t('snap.partial')):''}</summary>
+      <button>${esc(branch.path)} ↗</button>`+branch.children.map(c=>`<div>${esc(c.name)} · ${bytes(c.size)}</div>`).join('');
+    row.querySelector('button').onclick=()=>window.dw.revealPath(branch.path);
+    $('batchRows').appendChild(row);
+  }
+  function wireScans(){
+    $('folderOrder').onchange=paintFolders;
+    $('snapSort').onchange=paintChanges;
+    $('snapFrom').onchange=()=>{ A.from=$('snapFrom').value;refreshDiff(); };
+    $('snapTo').onchange=()=>{
+      A.to=$('snapTo').value;
+      const index=A.snapshots.findIndex(s=>s.id===A.to);
+      if(A.snapshots.findIndex(s=>s.id===A.from)>=index) A.from=A.snapshots[index-1]?.id;
+      snapshotControls();
+      refreshDiff();
+    };
+    $('nameSnap').onclick=()=>{
+      $('snapText').value=A.snapshots.find(s=>s.id===A.to)?.name||'';
+      $('snapName').showModal();
+      $('snapText').select();
+    };
+    $('saveSnapshot').onclick=async()=>{
+      const rows=await window.dw.analyzeRename(A.to,$('snapText').value).catch(()=>null);
+      if(!rows) return window.DW.showBanner(t('snap.nodata'));
+      A.snapshots=rows;
+      snapshotControls();
+    };
+    $('snapText').onkeydown=e=>{if(e.key==='Enter') $('saveSnapshot').click();};
+    $('scanMetric').onclick=e=>{
+      const mode=e.target.closest('[data-mode]')?.dataset.mode;
+      if(!mode || !A.tree || A.running) return;
+      A.physical=mode==='allocated';
+      for(const b of $('scanMetric').children){
+        b.classList.toggle('active',b.dataset.mode===mode);
+        b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+      }
+      metric(A.tree);
+      $('anTotal').textContent=bytes(A.tree.size);
+      A.diff=null;
+      paintChart();paintFolders();refreshDiff();
+    };
+    $('scanBranch').onclick=()=>{
+      if(A.focus) runScan(A.focus.path,{branch:true});
+    };
+    $('anPause').onclick=async()=>{
+      const paused=await window.dw.analyzePause(!A.paused);
+      if(!A.running) return;
+      A.paused=paused;
+      $('anPause').textContent=t(paused?'snap.resume':'snap.pause');
+      $('anLive').classList.toggle('paused',paused);
+    };
+    $('btnScanDrive').onclick=async()=>{
+      const drives=await window.dw.analyzeDrives();
+      $('driveRows').innerHTML=drives.map((d,i)=>`<label><input type="checkbox" value="${esc(d)}" ${i?'':'checked'}>${esc(d)}</label>`).join('');
+      const sync=()=>$('scanQueue').disabled=!$('driveRows').querySelector('input:checked');
+      $('driveRows').onchange=sync;sync();
+      $('driveChoice').showModal();
+    };
+    $('scanQueue').onclick=async()=>{
+      A.stopping=false;
+      const queue=Array.from($('driveRows').querySelectorAll('input:checked'),x=>x.value);
+      for(const root of queue){
+        if(A.stopping) break;
+        await runScan(root);
+      }
+    };
+    $('btnAnCancel').onclick=()=>{A.stopping=true;window.dw.analyzeCancel();};
+  }
+
   function wire() {
+    wireScans();
     $('mapTree').onclick=()=>{ useTree=true; paintChart(); };
     $('mapRing').onclick=()=>{ useTree=false; paintChart(); };
     for (const id of ['sunWrap','anFolders']) {
@@ -629,12 +782,7 @@
       if (p) runScan(p);
     });
 
-    $('btnScanDrive').addEventListener('click', async () => {
-      const drives = await window.dw.analyzeDrives();
-      runScan(drives[0] || 'C:\\');
-    });
 
-    $('btnAnCancel').addEventListener('click', () => window.dw.analyzeCancel());
 
     // The focused folder itself, from the breadcrumb bar.
     $('btnAnReveal').addEventListener('click', () => {
@@ -711,6 +859,7 @@
     });
 
     window.dw.onAnalyzeProgress((p) => {
+      preview(p.branch);
       $('anLiveText').textContent = t('an.progress', {
         files: p.files.toLocaleString(),
         size: bytes(p.bytes),
@@ -740,7 +889,8 @@
     paintChanges();
     paintDupes();
     syncPicked();
-    if (A.lastStats) {
+    if(A.saved) $('anSub').textContent=t('snap.saved');
+    else if (A.lastStats) {
       $('anSub').textContent = t('an.summary', {
         files: A.lastStats.files.toLocaleString(),
         dirs: A.lastStats.dirs.toLocaleString(),

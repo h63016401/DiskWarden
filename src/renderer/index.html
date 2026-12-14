@@ -251,6 +251,7 @@
         <div class="head-acts">
           <button class="btn ghost" id="btnPickFolder" data-i18n="an.pickFolder"></button>
           <button class="btn ghost" id="btnScanDrive" data-i18n="an.scanDrive"></button>
+          <button class="btn ghost" id="anPause" hidden data-i18n="snap.pause"></button>
           <button class="btn danger" id="btnAnCancel" hidden data-i18n="an.cancel"></button>
         </div>
       </header>
@@ -267,6 +268,7 @@
         </div>
         <div class="drive-bar bar-indet" id="anLiveBar"></div>
         <div class="an-live-path mono" id="anLivePath"></div>
+        <div id="anBatches" hidden><h3 data-i18n="snap.preview"></h3><div id="batchRows"></div></div>
       </div>
 
       <div class="an-empty" id="anEmpty">
@@ -274,9 +276,19 @@
         <p data-i18n="an.emptyHint"></p>
       </div>
 
-      <div class="segmented chart-picker" id="chartPicker" hidden>
+      <div id="scanSessions" hidden></div>
+      <div class="scan-controls" id="scanControls" hidden>
+        <div class="segmented chart-picker" id="chartPicker" hidden>
         <button id="mapRing" class="active" data-i18n="map.ring"></button>
         <button id="mapTree" data-i18n="map.tree"></button>
+        </div>
+        <div class="segmented" id="scanMetric">
+          <button data-mode="logical" class="active" data-i18n="snap.logical"></button>
+          <button data-mode="allocated" data-i18n="snap.allocated"></button>
+        </div>
+        <select id="folderOrder" data-i18n-title="snap.order"><option value="size" data-i18n="snap.sortSize"></option><option value="name" data-i18n="snap.sortName"></option></select>
+        <button id="scanBranch" class="btn small ghost" data-i18n="snap.rescan"></button>
+        <div id="scanNotice"></div>
       </div>
       <div class="an-grid" id="anGrid" hidden>
         <div class="an-chart">
@@ -326,7 +338,13 @@
             <div class="an-list" id="anProjects"></div>
           </div>
           <div class="an-pane" id="anPane-changes">
-            <div class="an-dup-head"><span id="anChangeStat"></span></div>
+            <div id="snapshotTools">
+              <label><span data-i18n="snap.from"></span><select id="snapFrom"></select></label>
+              <label><span data-i18n="snap.to"></span><select id="snapTo"></select></label>
+              <button class="btn ghost small" id="nameSnap" data-i18n="snap.rename"></button>
+              <select id="snapSort" data-i18n-title="snap.order"><option value="delta" data-i18n="snap.delta"></option><option value="absolute" data-i18n="snap.absolute"></option></select>
+              <span id="anChangeStat"></span>
+            </div>
             <div class="an-list" id="anChanges"></div>
           </div>
           <div class="an-pane" id="anPane-dupes">
@@ -460,6 +478,14 @@
     <button data-close data-i18n-title="home.close">Esc</button></div>
   <div id="findList" role="listbox"></div>
   <div id="findLabel" data-i18n="home.keys"></div>
+</dialog>
+<dialog class="home-modal snap-dialog" id="driveChoice" aria-labelledby="driveTitle">
+  <h2 id="driveTitle" data-i18n="snap.drives"></h2><div id="driveRows"></div>
+  <form method="dialog"><button class="btn ghost" data-i18n="an.cancel"></button><button id="scanQueue" class="btn" data-i18n="snap.go"></button></form>
+</dialog>
+<dialog class="home-modal snap-dialog" id="snapName" aria-labelledby="snapNameTitle">
+  <h2 id="snapNameTitle" data-i18n="snap.name"></h2><input id="snapText" aria-labelledby="snapNameTitle" maxlength="48">
+  <form method="dialog"><button class="btn ghost" data-i18n="an.cancel"></button><button class="btn" id="saveSnapshot" data-i18n="snap.save"></button></form>
 </dialog>
 <dialog class="home-modal" id="adviceList" aria-labelledby="adviceListTitle">
   <div class="section-heading"><h2 id="adviceListTitle" data-i18n="review.all"></h2><button data-close data-i18n="home.close"></button></div>

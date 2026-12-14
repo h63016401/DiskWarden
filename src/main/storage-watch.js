@@ -31,18 +31,19 @@ function forecast(history, now=Date.now()) {
   return {rate,samples:days.size,days:last.free===0?0:rate>0?Math.ceil(last.free/rate):null};
 }
 
-async function measure(roots) {
+async function measure(roots,split=false) {
   if (!roots.length) return [];
   if (!roots.every(local)) throw Error('local folders only');
   const script=fs.readFileSync(path.join(__dirname,'storage-metadata.ps1'),'utf8');
   const r=await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
     ['-NoProfile','-NonInteractive','-Command',script],
-    {timeout:45000,env:{...process.env,DW_STORAGE_ROOTS:JSON.stringify(roots)}});
+    {timeout:45000,env:{...process.env,DW_STORAGE_ROOTS:JSON.stringify(roots),DW_SPLIT_ROOTS:split?'1':'0'}});
   if (r.failed) throw Error('metadata unavailable');
   const result=JSON.parse(r.stdout);
   if (!Array.isArray(result) || result.length!==roots.length ||
       result.some((s,i)=>s.path!==roots[i] || ![s.local,s.online,s.pinned,s.size,s.files].every(valid) ||
         s.local+s.online+s.pinned!==s.size)) throw Error('invalid sample');
+  if(split) for(const folder of result) folder.children.sort((a,b)=>b.local-a.local);
   return result;
 }
 function createTracker({file,now=Date.now,scan=measure}) {

@@ -20,7 +20,9 @@ const storageView=(()=>{
        <p>${esc(t('watch.explain'))}</p>`+
       (clouds?.map((c,i)=>`<div class="watch-cloud"><div class="section-heading"><b>${esc(c.path)} ${c.partial?'· '+esc(t('watch.partial')):''}</b>
         ${button('open','open',i)}</div><div class="cloud-bar">${['local','pinned','online'].map(k=>`<span style="width:${100*c[k]/(c.size||1)}%"></span>`).join('')}</div>
-        <div class="cloud-legend">${['local','pinned','online'].map(k=>`<span>${esc(t('watch.'+k))} <b>${bytes(c[k])}</b></span>`).join('')}</div></div>`).join('') ??
+        <div class="cloud-legend">${['local','pinned','online'].map(k=>`<span>${esc(t('watch.'+k))} <b>${bytes(c[k])}</b></span>`).join('')}</div>
+        ${c.children?.length?`<details class="cloud-list"><summary>${esc(t('snap.cloud'))}</summary>
+          ${c.children.map(k=>`<button data-local="${esc(c.path+'\\'+k.name)}">${esc(k.name)} <b>${bytes(k.local)}</b></button>`).join('')}</details>`:''}</div>`).join('') ??
         '')+(clouds?.length===0?`<p>${esc(t('watch.none'))}</p>`:'')+
       `<div role="status">${working?esc(t('watch.wait')):error?esc(t('watch.fail')):''}</div>`;
   }
@@ -38,6 +40,8 @@ const storageView=(()=>{
   function wire(){
     window.dw.onFolders(rows=>{folders=rows;paint();});
     $('watchBody').onclick=e=>{
+      const local=e.target.closest('[data-local]');
+      if(local) return window.dw.revealPath(local.dataset.local);
       const b=e.target.closest('[data-watch]');
       if(b) load(b.dataset.watch,Number(b.dataset.index));
     };

@@ -3,7 +3,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, shel
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const crypto = require('node:crypto');
+const {history:analysisHistory,volumeId}=require('./analysis-history');
 const { execFile } = require('node:child_process');
 
 const review=require('./review');
@@ -179,26 +179,6 @@ async function recordClean({ source, freed, items, pending=0, deltas=[], failed=
 }
 
 // -------------------------------------------------------------- snapshots --
-
-// The previous analysis of each root, two levels deep, so the next one can say
-// which folders grew. Keyed by a hash of the path: a path makes a poor file
-// name and a long one overruns MAX_PATH once the user data dir is added.
-const snapshotFile = (root) =>
-  path.join(SNAPSHOT_DIR, `${crypto.createHash('sha1').update(String(root).toLowerCase()).digest('hex').slice(0, 20)}.json`);
-
-async function readSnapshot(root) {
-  try {
-    const j = JSON.parse(await fsp.readFile(snapshotFile(root), 'utf8'));
-    return j && j.root ? j : null;
-  } catch {
-    return null;
-  }
-}
-
-async function writeSnapshot(root, tree) {
-  await fsp.mkdir(SNAPSHOT_DIR, { recursive: true });
-  await fsp.writeFile(snapshotFile(root), JSON.stringify({ at: Date.now(), path: root, root: tree }), 'utf8');
-}
 
 // ---------------------------------------------------------------- updates --
 
@@ -447,12 +427,8 @@ async function doScan({ force = false } = {}) {
       refreshTray();
       await monitor.record('standard', standardUsage(res.items,res.docker?.stats));
       if (res.drive) {
-        const sources = {docker:0,windows:0,dev:0};
-        for (const item of res.items) {
-          const group = item.group === 'vhdx' ? 'docker' : item.group;
-          if (Object.hasOwn(sources,group)) sources[group] += item.size;
-        }
-        const history=await pushHistory({ letter:res.drive.letter, free:res.drive.free, total:res.drive.total, reclaimable:res.totals.reclaimable, sources });
+        const sources=Object.fromEntries(overview.sources(res,null).filter(r=>r.id!=='ai').map(r=>[r.id,r.value]));
+        const history=await pushHistory({ hostOnly:true,letter:res.drive.letter, free:res.drive.free, total:res.drive.total, reclaimable:res.totals.reclaimable, sources });
         res.forecast=forecast(history);
         res.trend = await freeSpaceTrend();
       }
@@ -879,6 +855,9 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
   };
 
   try {
+    root=path.resolve(root);
+    const volume=await volumeId(root);
+    if(cancel.cancelled) return {ok:false,cancelled:true};
     const res = await analyzer.analyze(root, {
       topFiles: 200,
       cancel,
@@ -887,25 +866,17 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
     if (cancel.cancelled) return { ok: false, cancelled: true };
 
     const protectedPath=protection();
-    for (const f of res.largest) f.protected=protectedPath(f.path);
+    if(await volumeId(root)!==volume || cancel.cancelled) return {ok:false,cancelled:true};
+    for (const f of res.largest) f.protected=f.linked || protectedPath(f.path);
     for (const p of res.projects) p.protected||=protectedPath(p.path,true);
     res.removable=new Map(res.largest.filter(f=>!f.protected).map(f=>[f.path,f]));
-    lastAnalysis = res;
+    res.history=analysisHistory(SNAPSHOT_DIR,root,volume);
+    let snapshots={};
+    try {snapshots=await res.history.capture(res.root);}
+    catch { /* Show a visible missing-history state without losing this scan. */ }
+    if(cancel.cancelled) return {ok:false,cancelled:true};
+    lastAnalysis=res;
 
-    // Compare with the previous analysis of this root, then replace it. Two
-    // levels is enough to say "Projects\demo grew 12 GB" and keeps the
-    // snapshot small whatever the root.
-    let diff = null;
-    try {
-      const prev = await readSnapshot(root);
-      const cur2 = analyzer.prune(res.root, 2);
-      if (prev && prev.root) {
-        diff = { ...analyzer.diffTrees(prev.root, cur2), prevAt: prev.at };
-      }
-      await writeSnapshot(root, cur2);
-    } catch { /* a missing snapshot is just a first run */ }
-
-    // Remember the root for the quick-pick list, newest first, no duplicates.
     const recent = [root, ...(settings.recentRoots || []).filter((r) => r.toLowerCase() !== root.toLowerCase())].slice(0, 6);
     if (JSON.stringify(recent) !== JSON.stringify(settings.recentRoots)) {
       settings.recentRoots = recent;
@@ -920,7 +891,7 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
       largest: res.largest,
       extensions: res.extensions,
       projects: res.projects,
-      diff,
+      ...snapshots,
       recentRoots: settings.recentRoots,
       stats: res.stats,
       dupCandidates: res.sizeGroups.length,
@@ -942,6 +913,20 @@ ipcMain.handle('analyze:subtree', (_e, { path: p, depth }) => {
   return { ok: true, node: analyzer.prune(node, depth ?? 4) };
 });
 
+ipcMain.handle('analyze:recall',async(_e,root)=>{
+  if(analysisCancel || !settings.recentRoots?.includes(root)) return {ok:false};
+  const store=analysisHistory(SNAPSHOT_DIR,root,await volumeId(root));
+  const info=await store.recall();
+  if(analysisCancel || !info.ok) return {ok:false};
+  lastAnalysis={root:info.root,history:store,removable:new Map(),projects:[],sizeGroups:[]};
+  return info;
+});
+ipcMain.handle('analyze:pause',(_e,value)=>{
+  analysisCancel?.pause(value===true);
+  return !!analysisCancel?.paused;
+});
+ipcMain.handle('analyze:compare',(_e,a,b,allocated)=>lastAnalysis?.history.compare(a,b,allocated===true));
+ipcMain.handle('analyze:rename',(_e,id,name)=>lastAnalysis?.history.rename(id,name));
 ipcMain.handle('analyze:cancel', () => {
   analysisCancel?.cancel();
   return { ok: true };
@@ -960,7 +945,7 @@ ipcMain.handle('storage:watch',async (event,action,index)=>{
   }
   if (action==='refresh') return tracker.refresh();
   if (action==='remove' && Number.isInteger(index) && folders[index]) return tracker.edit(folders[index].path,true);
-  if (action==='cloud') return measure(clouds);
+  if (action==='cloud') return measure(clouds,true);
   if (action==='open' && Number.isInteger(index) && clouds[index]) {
     const dir=clouds[index];
     if (!(await fsp.lstat(dir)).isDirectory() || await shell.openPath(dir)) throw Error('folder');
@@ -982,7 +967,7 @@ ipcMain.handle('history:series', async () => {
   if (points[points.length - 1]?.at !== last.at) {
     points.push({ at: last.at, free: Number(last.free) || 0 });
   }
-  const measured=h.filter(p=>p.sources);
+  const measured=h.filter(p=>p.sources && p.hostOnly);
   const growth=measured.length<2 ? [] : ['docker','windows','dev'].map(group=>({
     group, delta:measured.at(-1).sources[group]-measured[0].sources[group]
   }));
@@ -1040,13 +1025,13 @@ registerFileAction('analyze:trash', async (_e, paths) => {
     try {
       const record=lastAnalysis?.removable.get(p);
       if (analysis!==lastAnalysis || !local.has(p) || blocked.has(p) || !record || protectedPath(p)) throw Error('Protected or unlisted file');
-      const st = await fsp.lstat(p);
-      if (!st.isFile() || st.isSymbolicLink() || st.size!==record.size ||
-          (record.mtime!=null && st.mtimeMs!==record.mtime) ||
+      const st = await fsp.lstat(p,{bigint:true});
+      if (!st.isFile() || st.isSymbolicLink() || st.nlink!==1n || Number(st.size)!==record.size ||
+          (record.stamp && analyzer.fileStamp(st)!==record.stamp) ||
           (await fsp.realpath(p)).toLowerCase()!==path.resolve(p).toLowerCase()) throw Error('File changed');
       await shell.trashItem(p);
       lastAnalysis.removable.delete(p);
-      freed += st.size;
+      freed += Number(st.size);
       done.push({ path: p, ok: true });
     } catch (e) {
       done.push({ path: p, ok: false, note: e.message });

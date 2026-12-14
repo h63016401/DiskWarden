@@ -98,6 +98,16 @@ for (let i = 0; i < 60; i += 1) {
   if (painted) break;
 }
 check('view painted the chart itself', painted);
+check('Received completed branches during the walk',await ev("document.querySelectorAll('#batchRows details').length>0"));
+check('Two snapshots available for the same volume',await ev("document.querySelector('#snapFrom').options.length>0 && !!document.querySelector('#snapTo').value"));
+await ev(`document.getElementById('nameSnap').click(); document.getElementById('snapText').value='Build A';document.getElementById('saveSnapshot').click()`);
+await wait(350);
+check('Named latest snapshot',await ev("document.querySelector('#snapTo').selectedOptions[0].text==='Build A'"));
+await ev("document.querySelector('[data-mode=allocated]').click()");
+await wait(250);
+check('Size on disk has its own chart total',await ev("document.getElementById('anTotal').textContent===window.DW.bytes(window.__scan.root.allocated)"));
+await ev("document.querySelector('[data-mode=logical]').click()");
+await wait(150);
 
 const ui = await ev(`(() => ({
   segs: document.querySelectorAll('#sunWrap .sun-seg').length,
@@ -271,6 +281,30 @@ const dup = await ev(`(async () => {
   return { ok: r.ok, groups: (r.groups || []).length, wasted: r.wasted || 0 };
 })()`);
 check('duplicate scan ran', dup.ok === true, `${dup.groups} groups, ${dup.wasted} bytes`);
+
+const interaction=await ev(`(async()=>{
+  const pending=window.dw.analyzeStart(${JSON.stringify(target)},2);
+  const paused=await window.dw.analyzePause(true);
+  const resumed=await window.dw.analyzePause(false);
+  await window.dw.analyzeCancel();
+  const aborted=await pending;
+  return paused && !resumed && aborted.cancelled;
+})()`);
+check('Pause, resume and cancel are wired to the active scan',interaction);
+const scope=await ev(`(async()=>{
+  DWAnalyze.switchTab('folders');
+  const row=Array.from(document.querySelectorAll('#anFolders [data-path]')).find(x=>x.dataset.path.endsWith('src'));
+  if(!row) return false;
+  row.click();
+  await new Promise(r=>setTimeout(r,100));
+  document.getElementById('scanBranch').click();
+  for(let i=0;i<100 && !document.getElementById('anLive').hidden;i++) await new Promise(r=>setTimeout(r,50));
+  const kids=document.querySelectorAll('#anCrumbs .crumb');
+  const focused=kids.length>=2 && kids[kids.length-1].title===row.dataset.path;
+  await DWAnalyze.runScan(${JSON.stringify(target)},{recall:true});
+  return focused && document.querySelector('[data-antab=files]').hidden && !!document.querySelector('#anFolders .an-row');
+})()`);
+check('Branch rescan preserves navigation and recalled snapshots are read only',scope);
 
 // --- trend ------------------------------------------------------------------
 console.log('\ntrend chart:');

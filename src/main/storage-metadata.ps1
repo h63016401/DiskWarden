@@ -29,9 +29,13 @@ public class DWFolder {
   public int files;
   public bool partial;
   public string path;
+  public class Subfolder { public string name; public long local; }
+  public List<Subfolder> children = new List<Subfolder>();
   public static DWFolder Measure(string root) {
     DWFolder s=new DWFolder(); s.path=root;
     var stack=new Stack<string>();
+    var byName=new Dictionary<string,Subfolder>();
+    bool split=Environment.GetEnvironmentVariable("DW_SPLIT_ROOTS")=="1";
     string folder=@"\\?\"+root.TrimEnd('\\');
     var invalid=new IntPtr(-1);
     Entry e;
@@ -43,6 +47,14 @@ public class DWFolder {
     int remaining=120000;
     while(stack.Count>0){
       string dir=stack.Pop();
+      Subfolder child=null;
+      if(split && dir.Length>folder.Length){
+        var name=dir.Substring(folder.Length+1).Split('\\')[0];
+        if(!byName.TryGetValue(name,out child)){
+          child=new Subfolder(); child.name=name;
+          byName.Add(name,child); s.children.Add(child);
+        }
+      }
       var h=FindFirstFileW(dir+@"\*",out e);
       if(h==invalid){ if(Marshal.GetLastWin32Error()!=2) s.partial=true; continue; }
       try {
@@ -55,6 +67,7 @@ public class DWFolder {
           if((e.attributes & (0x1000|0x40000|0x400000))!=0) s.online+=bytes;
           else if((e.attributes & 0x80000)!=0) s.pinned+=bytes;
           else s.local+=bytes;
+          if(child!=null && (e.attributes & 0x441000)==0) child.local+=bytes;
         } while(FindNextFileW(h,out e));
         if(Marshal.GetLastWin32Error()!=18) s.partial=true;
       } finally {FindClose(h);}
@@ -66,4 +79,4 @@ public class DWFolder {
 $results = foreach ($dir in ($env:DW_STORAGE_ROOTS | ConvertFrom-Json)) {
   [DWFolder]::Measure($dir)
 }
-ConvertTo-Json -InputObject @($results) -Compress
+ConvertTo-Json -InputObject @($results) -Depth 5 -Compress

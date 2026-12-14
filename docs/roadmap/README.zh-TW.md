@@ -1,6 +1,8 @@
 # DiskWarden 3.1–3.7 版本規劃
 
-2026-12-14 研究提案 · 基準為 [3.0.0 正式版](https://github.com/h63016401/DiskWarden/releases/tag/v3.0.0) · Windows x64 · 尚未排定發版日期
+2026-12-14 研究提案 · 基準為 [3.0.0 正式版](https://github.com/h63016401/DiskWarden/releases/tag/v3.0.0) · Windows x64
+
+**進度更新**　[3.1.0 清理預覽](https://github.com/h63016401/DiskWarden/releases/tag/v3.1.0)、[3.2.0 模型試算](https://github.com/h63016401/DiskWarden/releases/tag/v3.2.0)、[3.3.0 磁碟快照](https://github.com/h63016401/DiskWarden/releases/tag/v3.3.0) 的使用說明及實測結果見[繁體中文指南](../../README.zh-TW.md)。以下保留規劃當時的 3.0 介面和驗收案例。3.4 至 3.7 仍是提案。
 
 **先讓使用者看懂能省多少、要付出什麼代價，再讓他決定要清哪裡。** 建議 3.1 修正容量與操作結果，3.2 率先推出 AI 模型版本試算。後續用同一套計算方式處理大型資料夾、重複檔、專案與應用程式。
 

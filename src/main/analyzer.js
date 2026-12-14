@@ -33,6 +33,10 @@ const SKIP_FULL = [
   /\\AppData\\Local\\History$/i,
 ];
 
+function fileStamp(st){
+  return [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs,st.nlink].join(':');
+}
+
 function shouldSkip(full, name) {
   if (SKIP_DIRS.has(name)) return true;
   return SKIP_FULL.some((re) => re.test(full));
@@ -86,7 +90,15 @@ class Cancel {
   constructor() {
     this.cancelled = false;
   }
+  pause(value) {
+    this.paused=!!value && !this.cancelled;
+    if(!this.paused) this.resume?.();
+  }
+  async ready(){
+    if(this.paused) await new Promise(resolve=>{this.resume=resolve;});
+  }
   cancel() {
+    this.pause(false);
     this.cancelled = true;
   }
 }
@@ -131,6 +143,8 @@ async function analyze(root, opts = {}) {
 
   // Min-heap would be tidier; for 200 entries a sorted splice is simpler and
   // the comparison cost is nothing next to the I/O.
+  const links=new Set(), specials=new Map();
+  let previewCount=0;
   const largest = [];
   let smallestKept = 0;
 
@@ -148,7 +162,7 @@ async function analyze(root, opts = {}) {
   const makeNode = (name, full) => ({
     name,
     path: full,
-    size: 0,
+    size: 0, allocated:0, links:0, sparse:0, cloud:0, partial:false,
     files: 0,
     children: [],
   });
@@ -156,12 +170,14 @@ async function analyze(root, opts = {}) {
   const rootNode = makeNode(path.basename(root) || root, root);
 
   async function walk(dir, node, inProject) {
+    if(cancel.paused) await cancel.ready();
     if (cancel.cancelled) return;
 
     let entries;
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true });
     } catch {
+      node.partial=node.unreadable=true;
       if(inProject) inProject.partial=true;
       return; // permission denied, vanished, locked
     }
@@ -172,6 +188,7 @@ async function analyze(root, opts = {}) {
     let siblingNames = null;
 
     for (const e of entries) {
+      if(cancel.paused) await cancel.ready();
       if (cancel.cancelled) return;
       const full = path.join(dir, e.name);
 
@@ -193,7 +210,17 @@ async function analyze(root, opts = {}) {
         node.size += child.size;
         node.files += child.files;
         // Empty directories carry no information for a size report.
-        if (child.size > 0) node.children.push(child);
+        if(cancel.cancelled) return;
+        node.allocated+=child.allocated;
+        node.links+=child.links;
+        node.partial ||= child.partial;
+        if (child.size || child.partial || child.links) node.children.push(child);
+        if(onProgress && child.size && previewCount<150 && (node===rootNode || previewCount<8 || Date.now()-lastTick>100)){
+          previewCount++;
+          lastTick=Date.now();
+          onProgress({files,dirs,bytes,current:dir,branch:{path:full,size:child.size,files:child.files,partial:child.partial,
+            children:child.children.slice(0,8).map(c=>({name:c.name,size:c.size}))}});
+        }
 
         if (kind && child.size > 0) {
           let stamp='',mtime=evidence.newest;
@@ -208,9 +235,25 @@ async function analyze(root, opts = {}) {
       } else if (e.isFile()) {
         let st;
         try {
-          st = await fsp.stat(full);
+          const info=await fsp.lstat(full,{bigint:true});
+          if (!info.isFile()) throw Error('changed');
+          if(info.nlink>1n){
+            const id=info.dev+':'+info.ino;
+            if(inProject) inProject.partial=true;
+            if(links.has(id)){node.links++;continue;}
+            links.add(id);
+          }
+          st={size:Number(info.size),mtimeMs:Number(info.mtimeMs),linked:info.nlink>1n,raw:info};
+          const allocated=Number(info.blocks)*512;
+          if(!Number.isSafeInteger(allocated)||allocated<0) node.partial=true;
+          else {
+            node.allocated+=allocated;
+            if(process.platform==='win32' && allocated<st.size && (st.size>=1024 || full.toLowerCase().includes('onedrive')))
+              specials.set(full,node);
+          }
           if (inProject) inProject.newest=Math.max(inProject.newest,st.mtimeMs);
         } catch {
+          node.partial=true;
           if (inProject) inProject.partial=true;
           continue;
         }
@@ -230,7 +273,7 @@ async function analyze(root, opts = {}) {
         }
 
         if (sz > smallestKept || largest.length < topN) {
-          const rec = { path: full, size: sz, mtime: st.mtimeMs };
+          const rec = { path: full, size: sz, mtime: st.mtimeMs, linked:st.linked, stamp:fileStamp(st.raw) };
           const at = largest.findIndex((x) => x.size < sz);
           if (at === -1) largest.push(rec);
           else largest.splice(at, 0, rec);
@@ -240,7 +283,7 @@ async function analyze(root, opts = {}) {
 
         // Only track sizes worth de-duplicating; tiny files dominate the map
         // and are never worth reclaiming.
-        if (sz >= 1048576) {
+        if (!st.linked && sz >= 1048576) {
           const list = bySize.get(sz);
           if (list) list.push(full);
           else bySize.set(sz, [full]);
@@ -257,6 +300,16 @@ async function analyze(root, opts = {}) {
 
   try {
     await walk(root, rootNode, false);
+    if(specials.size && !cancel.cancelled){
+      const flags=new Map();
+      await readable([...specials.keys()],undefined,flags,cancel);
+      for(const [file,parent] of specials){
+        const flag=flags.get(file);
+        if(flag===undefined) parent.attrUnknown=true;
+        else if(flag&0x441000) parent.cloud++;
+        else if(flag&0x200) parent.sparse++;
+      }
+    }
   } finally {
     // Restore, or the rest of the app loses its ability to read from inside
     // its own archive.
@@ -266,7 +319,11 @@ async function analyze(root, opts = {}) {
   // Sort every level once, at the end, largest first.
   const sortTree = (n) => {
     n.children.sort((a, b) => b.size - a.size);
-    n.children.forEach(sortTree);
+    for(const c of n.children){
+      sortTree(c);
+      n.cloud+=c.cloud;n.sparse+=c.sparse;
+      if(c.attrUnknown) n.attrUnknown=true;
+    }
   };
   sortTree(rootNode);
 
@@ -324,6 +381,7 @@ function diffTrees(prevRoot, curRoot, { depth = 2, limit = 40 } = {}) {
 
   for (const [p, n] of cur) {
     const old = prev.get(p);
+    if (n.partial || old?.partial || (!old && prevRoot.partial)) continue;
     const delta = n.size - (old ? old.size : 0);
     deltaByPath[p] = delta;
     if (p === curRoot.path) continue;
@@ -332,7 +390,7 @@ function diffTrees(prevRoot, curRoot, { depth = 2, limit = 40 } = {}) {
     }
   }
   for (const [p, n] of prev) {
-    if (cur.has(p) || p === prevRoot.path) continue;
+    if (cur.has(p) || p === prevRoot.path || n.partial || curRoot.partial) continue;
     deltaByPath[p] = -n.size;
     changes.push({ path: p, name: n.name, size: 0, prevSize: n.size, delta: -n.size, status: 'gone' });
   }
@@ -356,7 +414,7 @@ function diffTrees(prevRoot, curRoot, { depth = 2, limit = 40 } = {}) {
   top.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
 
   return {
-    total: curRoot.size - prevRoot.size,
+    total: curRoot.partial || prevRoot.partial ? null : curRoot.size - prevRoot.size,
     changes: top.slice(0, limit),
     deltaByPath,
   };
@@ -376,6 +434,8 @@ function prune(node, depth) {
     path: node.path,
     size: node.size,
     files: node.files,
+    allocated:node.allocated, partial:node.partial, unreadable:node.unreadable,
+    sparse:node.sparse,cloud:node.cloud,links:node.links,attrUnknown:node.attrUnknown,
     children: [],
     more: false,
   };
@@ -526,4 +586,4 @@ async function listDrives() {
   return out;
 }
 
-module.exports = { analyze, prune, findNode, diffTrees, findDuplicates, listDrives, Cancel };
+module.exports = { fileStamp, analyze, prune, findNode, diffTrees, findDuplicates, listDrives, Cancel };

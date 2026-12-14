@@ -47,6 +47,10 @@ contextBridge.exposeInMainWorld('dw', {
   // Disk analysis
   analyzeStart: (root, depth) => ipcRenderer.invoke('analyze:start', { root, depth }),
   analyzeSubtree: (path, depth) => ipcRenderer.invoke('analyze:subtree', { path, depth }),
+  analyzeRecall: root=>ipcRenderer.invoke('analyze:recall',root),
+  analyzePause: value=>ipcRenderer.invoke('analyze:pause',value),
+  analyzeCompare: (a,b,allocated)=>ipcRenderer.invoke('analyze:compare',a,b,allocated),
+  analyzeRename: (id,name)=>ipcRenderer.invoke('analyze:rename',id,name),
   analyzeCancel: () => ipcRenderer.invoke('analyze:cancel'),
   analyzeDrives: () => ipcRenderer.invoke('analyze:drives'),
   pickFolder: () => ipcRenderer.invoke('analyze:pickFolder'),

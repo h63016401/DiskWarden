@@ -6,7 +6,7 @@ const {run}=require('./util');
 
 // Query metadata in batches before opening candidate streams. A missing or
 // inaccessible attribute set is never an invitation to hydrate a cloud file.
-async function readable(paths,probe=run){
+async function readable(paths,probe=run,flags=null,cancel=null){
   const unique=[...new Set(paths)],allowed=new Set();
   if (process.platform!=='win32' && probe===run) return new Set(unique);
   const ps=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
@@ -16,17 +16,24 @@ async function readable(paths,probe=run){
     foreach($entry in $p) {
       try {
         $flags=[int][IO.File]::GetAttributes($entry)
-        if(($flags -band 0x441010) -eq 0){[Console]::WriteLine($i)}
+        [Console]::WriteLine([string]$i+','+[string]$flags)
       } catch {}
       $i++
     }`;
   let batch=[],length=0;
   async function flush(){
-    if (!batch.length) return;
+    if(cancel?.paused) await cancel.ready();
+    if (!batch.length || cancel?.cancelled) {batch=[];length=0;return;}
     const result=await probe(ps,['-NoProfile','-NonInteractive','-Command',script],
       {timeout:18000,env:{...process.env,DW_CHECK_ITEMS:JSON.stringify(batch)}});
     if(!result.failed) for(const line of result.stdout.split(/\s+/)){
-      if (/^\d+$/.test(line) && batch[+line]) allowed.add(batch[+line]);
+      const match=/^(\d+)(?:,(\d+))?$/.exec(line);
+      const p=match && batch[Number(match[1])];
+      if(p){
+        const mask=Number(match[2]||0);
+        flags?.set(p,mask);
+        if(!(mask & 0x441010)) allowed.add(p);
+      }
     }
     batch=[];length=0;
   }

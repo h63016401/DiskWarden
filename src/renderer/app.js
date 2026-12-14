@@ -224,7 +224,8 @@ function amountLabel(items) {
 function syncSelectionUi() {
   const items = visibleItems();
   const chosen = items.filter((i) => state.selected.has(i.id));
-  const total = chosen.reduce((a, b) => a + b.size, 0);
+  const selectable=items.filter(i=>!i.partial && i.group!=='vhdx');
+  const checked=chosen.length>0 && selectable.length>0 && selectable.every(i=>state.selected.has(i.id));
 
   $('btnClean').disabled = chosen.length === 0 || state.busy;
   $('btnClean').textContent = chosen.length
@@ -236,10 +237,10 @@ function syncSelectionUi() {
   $('selText').textContent = t('sel.count', { sel: chosen.length, total: items.length, size: amountLabel(chosen) });
 
   const all = $('chkAll');
-  all.setAttribute('aria-checked',chosen.length && chosen.length<items.length ? 'mixed' : String(chosen.length>0));
+  all.setAttribute('aria-checked',chosen.length && !checked ? 'mixed' : String(checked));
   all.setAttribute('aria-label',t('list.item'));
-  all.classList.toggle('on', chosen.length > 0 && chosen.length === items.length);
-  all.classList.toggle('part', chosen.length > 0 && chosen.length < items.length);
+  all.classList.toggle('on', checked);
+  all.classList.toggle('part', chosen.length>0 && !checked);
 }
 
 function renderHead() {

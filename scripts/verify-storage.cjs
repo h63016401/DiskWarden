@@ -58,7 +58,8 @@ test('Windows metadata probe skips junctions and marks missing roots', {skip:pro
   await fs.mkdir(dir);
   await fs.writeFile(path.join(dir,'example.txt'),'data');
   await fs.symlink(root,path.join(dir,'cycle'),'junction');
-  const [ok,missing]=await measure([dir,path.join(root,'missing')]);
+  const [ok,missing,tree]=await measure([dir,path.join(root,'missing'),root],true);
+  assert.deepEqual(tree.children.map(s=>[s.name,s.local]),[['測量 $x',4]]);
   assert.equal(ok.size,4);
   assert.equal(ok.files,1);
   assert.equal(ok.partial,false);

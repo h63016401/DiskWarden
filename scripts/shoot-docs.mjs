@@ -73,7 +73,7 @@ const series = {
 series.forecast=storage.forecast(series.points.map(p=>({...p,total:drive.total})),when);
 const folders=['Projects','Downloads'].map((dir,i)=>({path:'C:\\Demo\\'+dir,size:gb(i?12.2:84.8),
   delta:gb(i?-1.2:7.4),at:when,since:when-7*day}));
-const clouds=[{path:'C:\\Demo\\OneDrive',local:gb(24),pinned:gb(12),online:gb(60),size:gb(96)}];
+const clouds=[{children:[{name:'Studio',local:gb(24)},{name:'Documents',local:gb(8)},{name:'Photos',local:gb(4)}],path:'C:\\Demo\\OneDrive',local:gb(24),pinned:gb(12),online:gb(60),size:gb(96)}];
 const last = ['compact', 'ai', 'manual', 'auto'].map((source, i) => ({
   source, schema:2, items: [1, 2, 5, 7][i], at: when - [2, 6, 16, 25][i] * day, freed: gb([27, 3, 30, 21][i]),
 }));
@@ -144,7 +144,7 @@ function demo(data) {
   const noop = () => {};
   let onStage;
   window.dw = {
-    onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: noop,
+    onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: fn=>{window.sampleProgress=fn;},
     onDupProgress: noop, onAIProgress: noop, onScanStage: fn => { onStage = fn; return noop; },
     getCatalogues: async () => data.catalogues, getSettings: async () => data.settings,
     getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: data.version, phase: 'idle' }),
@@ -172,7 +172,21 @@ function demo(data) {
     },
     aiScan: async () => ({ items: data.ai, errors: [], batch: 'demo', expires: Date.now()+1800000, suggestions: data.suggestions }),
     restartRisk: async () => ['demo-api'],
-    analyzeStart: async () => data.analysis, findDuplicates: async () => data.duplicates,
+    analyzeCompare:async()=>data.analysis.diff,
+    analyzePause:async value=>value,
+    analyzeStart: async () => {
+      if(window.previewBranches){
+        const {root}=data.analysis;
+        let files=0,bytes=0;
+        for(const branch of root.children.slice(0,4)){
+          files+=branch.files;bytes+=branch.size;
+          window.sampleProgress({files,bytes,branch,current:root.children[4].path});
+        }
+        await new Promise(resolve=>{window.finishSample=resolve;});
+        window.previewBranches=false;
+      }
+      return data.analysis;
+    }, findDuplicates: async () => data.duplicates,
   };
 }
 
@@ -191,7 +205,13 @@ async function capture(language, theme, subdir) {
       dockerRetention:'week', notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
     suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
     folders, clouds, apps, leftovers, records, demoIcons, history, series, ai, scan: { forecast:series.forecast, items, drive, when, docker: { available: true, stats: { running: 4 } } },
-    analysis: { ok: true, root: tree, projects:[
+    analysis: { ok: true, root: tree,
+      snapshots:[{id:'a',name:language==='en'?'Before build':'建置前',at:when-day*7},{id:'b',name:language==='en'?'After build':'建置後',at:when}],
+      from:'a',to:'b',
+      diff:{total:gb(11.1),prevAt:when-day*7,changes:tree.children.slice(0,4).map((c,i)=>{
+        const delta=gb([7.3,-1.8,3.5,2.1][i]);
+        return {...c,delta,status:'changed',prevSize:c.size-delta};
+      })},projects:[
       ['Atlas','node','node_modules',4.7],['Notebooks','python','.venv',2.8],['Website','web','.next',1.5],['Viewer','rust','target',1.2]
     ].map(([name,kind,leaf,n],i)=>({path:path.win32.join(tree.path,name,leaf),project:path.win32.join(tree.path,name),kind,
       size:gb(n),mtime:Date.now()-(42+i*14)*day})), dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
@@ -232,11 +252,17 @@ async function capture(language, theme, subdir) {
     await run("$('adviceList').close()");
   }
   await shot('settings', "selectView('settings')", '#setLang');
+  if(theme==='dark' && !process.argv.includes('--analyze')){
+    await shot('branches', `selectView('analyze');window.previewBranches=true;window.sampleWalk=DWAnalyze.runScan(${JSON.stringify(tree.path)});
+      $('anPause').click(); document.querySelector('#batchRows details').open=true;true`,'#batchRows details[open]');
+    await run('window.finishSample();window.sampleWalk');
+  }
   await shot('analyze', `selectView('analyze'); DWAnalyze.runScan(${JSON.stringify(tree.path)})`, 'path.sun-seg');
   if (theme === 'light') {
     await shot('progress', "selectView('overview'); $('btnRescan').click()", '#scanDialog[open]');
   } else {
     await shot('treemap', "$('mapTree').click()", 'rect.sun-seg');
+    await shot('snapshots', "DWAnalyze.switchTab('changes')", '#anChanges .an-row');
     await shot('duplicates', "DWAnalyze.switchTab('dupes'); $('btnFindDupes').click()", '#anDupes .an-dup-group');
     await shot('projects',"DWAnalyze.switchTab('projects')", '#anProjects .an-row');
     await shot('developer',"selectView('dev'); $('checkSoftware').click()", '.software-row');
@@ -265,6 +291,7 @@ async function capture(language, theme, subdir) {
     await shot('recovery', "document.querySelector('[data-app-tab=recovery]').click()", '[data-restore]');
     await resize(1120);
     await shot('watch', "selectView('history'); setTimeout(()=>document.querySelector('[data-watch=cloud]').click(),50)", '.cloud-legend');
+    await shot('cloudfolders', "document.querySelector('.cloud-list').open=true;document.querySelector('.cloud-list').scrollIntoView({block:'center'})",'.cloud-list[open]');
     await shot('history', "document.querySelector('.growth-panel').scrollIntoView()", '#growthList .above');
     await resize(780);
     await shot('update', `selectView('overview'); paintUpdate({current:'${previous}',latest:'${version}',newer:true,canInstall:true,phase:'available'})`, '#updateNow');

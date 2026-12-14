@@ -127,3 +127,32 @@
 .usage-table b:last-child{color:var(--teal)}
 .usage-table>div:first-child{background:var(--s2);line-height:1.6;color:var(--dim)}
 #drawerBody [data-action=simulate]{margin-top:16px}
+
+.scan-controls,#scanSessions,#driveRows,.snap-dialog form{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.scan-controls{margin-bottom:12px}
+.scan-controls #chartPicker{margin:0}
+.scan-controls select,#snapshotTools select,#snapText{background:var(--s2);color:var(--ink);border:1px solid var(--line2);border-radius:8px;font-size:13px;padding:8px;min-width:0}
+#scanNotice{color:var(--dim);font-size:12px}
+#scanNotice:empty{display:none}
+#scanSessions{font-size:12px;color:var(--dim);margin:10px 0}
+#scanSessions button,#batchRows button,.cloud-list button{color:var(--accent-lo)}
+#scanSessions button:disabled{color:var(--dim)}
+#view-analyze [hidden]{display:none!important}
+#snapshotTools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:9px;align-items:end;padding:10px 14px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)}
+#snapshotTools select{width:100%;font-size:12px}
+#snapshotTools label span{display:block;margin-bottom:5px}
+#anChangeStat{grid-column:2/-1;align-self:center;line-height:1.6}
+#anBatches h3{font-size:14px;margin:14px 0 6px}
+#batchRows,.cloud-list{max-height:210px;overflow:auto;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+#batchRows details,.cloud-list{padding:8px 0;border-top:1px solid var(--line);color:var(--dim)}
+#batchRows summary,.cloud-list summary{cursor:pointer;color:var(--ink)}
+#batchRows button{text-align:left;overflow-wrap:anywhere}
+.cloud-list button{display:flex;justify-content:space-between;width:100%;padding:7px 0}
+.snap-dialog{max-width:450px}
+.snap-dialog form{justify-content:flex-end;margin-top:22px}
+#snapText{width:100%;margin-top:16px}
+#driveRows label{justify-content:flex-start;cursor:pointer;padding:16px;background:var(--s2);border-radius:10px}
+#driveRows{margin-top:16px}
+#driveRows input{width:18px;height:18px;accent-color:var(--accent)}
+#anLive.paused .spinner,#anLive.paused .bar-indet::before{animation-play-state:paused}
+#anPane-changes .an-row-sub{white-space:normal;overflow-wrap:anywhere}
