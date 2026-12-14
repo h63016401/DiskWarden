@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import i18n from '../src/shared/i18n.js';
 import winApps from '../src/main/windows-apps.js';
 import appService from '../src/main/apps.js';
+import storage from '../src/main/storage-watch.js';
 import insights from '../src/main/insights.js';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -61,11 +62,15 @@ const increases = [
 ].map(([name, group, size, delta]) => ({
   name, group, size: gb(size), delta: gb(delta), from: when - day, at: when, alert: delta >= 2,
 }));
-const free = [152,150,148,144,165,167,164,161,159,152,154,151,150,180,178,176,178,175,171,168,163,162,159,172,170,168,164,191,188,186];
+const free = [245,240,237,232,251,247,239,233,228,221,218,214,210,230,228,223,220,219,212,209,205,202,195,206,205,200,191,194,188,186];
 const series = {
   points: free.map((n, i) => ({ at: when - (free.length - 1 - i) * day, free: gb(n) })),
   growth: ['docker', 'dev', 'windows'].map((group, i) => ({ group, delta: gb([4.2, 1.3, -0.62][i]) })),
 };
+series.forecast=storage.forecast(series.points.map(p=>({...p,total:drive.total})),when);
+const folders=['Projects','Downloads'].map((dir,i)=>({path:'C:\\Demo\\'+dir,size:gb(i?12.2:84.8),
+  delta:gb(i?-1.2:7.4),at:when,since:when-7*day}));
+const clouds=[{path:'C:\\Demo\\OneDrive',local:gb(24),pinned:gb(12),online:gb(60),size:gb(96)}];
 const last = ['compact', 'ai', 'manual', 'auto'].map((source, i) => ({
   source, items: [1, 2, 5, 7][i], at: when - [2, 6, 16, 25][i] * day, freed: gb([27, 3, 30, 21][i]),
 }));
@@ -148,6 +153,7 @@ function demo(data) {
     appLocks: async () => ({holders:[{name:'Preview',pid:4820}],checked:148,dir:data.leftovers[0].dir}),
     appRecovery: async () => ({days:14,records:data.records}),
     appUninstall: async () => ({ installed:false, items:data.leftovers }),
+    storageWatch: async action=>action==='cloud'?data.clouds:data.folders, onFolders:noop,
     growth: async () => data.growth, onGrowth: noop,
     cleanHistory: async () => data.history, historySeries: async () => data.series,
     scan: async () => {
@@ -174,7 +180,7 @@ async function capture(language, theme, subdir) {
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
       notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
     suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
-    apps, leftovers, records, demoIcons, history, series, ai, scan: { items, drive, when, docker: { available: true, stats: { running: 4 } } },
+    folders, clouds, apps, leftovers, records, demoIcons, history, series, ai, scan: { forecast:series.forecast, items, drive, when, docker: { available: true, stats: { running: 4 } } },
     analysis: { ok: true, root: tree, dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
     duplicates: { ok: true, groups, wasted: groups.reduce((n, g) => n + g.size, 0) },
   };
@@ -232,7 +238,8 @@ async function capture(language, theme, subdir) {
     await resize(780);
     await shot('recovery', "document.querySelector('[data-app-tab=recovery]').click()", '[data-restore]');
     await resize(1120);
-    await shot('history', "selectView('history')", '#growthList .above');
+    await shot('watch', "selectView('history'); setTimeout(()=>document.querySelector('[data-watch=cloud]').click(),50)", '.cloud-legend');
+    await shot('history', "document.querySelector('.growth-panel').scrollIntoView()", '#growthList .above');
     await resize(780);
     await shot('update', `selectView('overview'); paintUpdate({current:'${previous}',latest:'${version}',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
   }

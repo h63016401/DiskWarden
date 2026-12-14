@@ -276,7 +276,7 @@ function selectView(v) {
   document.querySelector('.main').scrollTop = 0;
   desktop.expand(v !== 'overview');
   if (target === $('view-overview')) renderAll();
-  if (v === 'history') { loadCleanHistory(); desktop.paintTrend(); }
+  if (v === 'history') { loadCleanHistory(); desktop.paintTrend(); storageView.load(); }
   if (v === 'history' || v === 'overview') desktop.refreshGrowth();
   if (v === 'ai') aiView.render();
   if (v === 'apps') appsView.open();

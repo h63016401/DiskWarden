@@ -22,6 +22,9 @@ const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const HISTORY_FILE = path.join(USER_DIR, 'history.json');
 const CLEANS_FILE = path.join(USER_DIR, 'cleans.json');
 const SNAPSHOT_DIR = path.join(USER_DIR, 'snapshots');
+const {forecast,measure,createTracker,cloudRoots}=require('./storage-watch');
+const tracker=createTracker({file:path.join(USER_DIR,'folders.json')});
+const clouds=cloudRoots(TEST_PROFILE?{}:process.env);
 const { createUpdates } = require('./updates');
 const { createMonitor, standardUsage, threshold } = require('./insights');
 
@@ -441,9 +444,13 @@ async function doScan({ force = false } = {}) {
           const group = item.group === 'vhdx' ? 'docker' : item.group;
           if (Object.hasOwn(sources,group)) sources[group] += item.size;
         }
-        await pushHistory({ free:res.drive.free, total:res.drive.total, reclaimable:res.totals.reclaimable, sources });
+        const history=await pushHistory({ letter:res.drive.letter, free:res.drive.free, total:res.drive.total, reclaimable:res.totals.reclaimable, sources });
+        res.forecast=forecast(history);
         res.trend = await freeSpaceTrend();
       }
+      if (tracker.report().length) tracker.refresh().then(rows=>{
+        if (win && !win.isDestroyed()) win.webContents.send('folders:changed',rows);
+      }).catch(()=>{});
       win?.webContents.send('scan-update', res);
       maybeNotify(res);
       return res;
@@ -874,6 +881,24 @@ ipcMain.handle('analyze:drives', () => analyzer.listDrives());
 
 // Down-sampled history for the trend chart. Sending 4500 raw samples to draw
 // a 600px-wide sparkline would be ~4000 points the chart cannot resolve.
+ipcMain.handle('storage:watch',async (event,action,index)=>{
+  if (event.sender!==win?.webContents) throw Error('window');
+  const folders=tracker.report();
+  if (action==='add' && !TEST_PROFILE) {
+    const pick=await dialog.showOpenDialog(win,{properties:['openDirectory']});
+    if (!pick.canceled) return tracker.edit(pick.filePaths[0]);
+  }
+  if (action==='refresh') return tracker.refresh();
+  if (action==='remove' && Number.isInteger(index) && folders[index]) return tracker.edit(folders[index].path,true);
+  if (action==='cloud') return measure(clouds);
+  if (action==='open' && Number.isInteger(index) && clouds[index]) {
+    const dir=clouds[index];
+    if (!(await fsp.lstat(dir)).isDirectory() || await shell.openPath(dir)) throw Error('folder');
+    return;
+  }
+  return folders;
+});
+
 ipcMain.handle('history:series', async () => {
   const h = (await readHistory()).filter(p=>p.at >= Date.now()-30*86400000 && Number.isFinite(p.free));
   if (h.length < 2) return { points: [] };
@@ -891,7 +916,7 @@ ipcMain.handle('history:series', async () => {
   const growth=measured.length<2 ? [] : ['docker','windows','dev'].map(group=>({
     group, delta:measured.at(-1).sources[group]-measured[0].sources[group]
   }));
-  return { points, total: h.length, growth };
+  return { points, total: h.length, growth, forecast:forecast(h) };
 });
 
 ipcMain.handle('analyze:pickFolder', async () => {

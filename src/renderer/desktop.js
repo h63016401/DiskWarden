@@ -83,6 +83,7 @@ const desktop = (() => {
 
   async function paintTrend() {
     const [series,h]=await Promise.all([window.dw.historySeries(),window.dw.cleanHistory()]).catch(()=>[{},{}]);
+    storageView.forecast(series.forecast);
     const pts=series.points || [];
     const has=pts.length>=2 && pts.at(-1).at>pts[0].at;
     const delta=has ? pts.at(-1).free-pts[0].free : 0;
@@ -226,6 +227,7 @@ const desktop = (() => {
   }
 
   function wire() {
+    storageView.wire();
     window.dw.onGrowth(value=>{sequence++;paintGrowth(value);});
     $('growthList').onclick=openGrowth;
     $('growthMore').onclick=()=>{showAll=!showAll;paintGrowth(report);};
