@@ -26,16 +26,18 @@ foreach ($file in $files) {
         throw "Installed file mismatch $file"
     }
 }
-$child=Start-Process -FilePath $exe -ArgumentList @('--disable-gpu','--no-first-run') -PassThru -WindowStyle Hidden
+$listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$listener.Start()
+try { $env:DW_CDP_PORT=[string]$listener.LocalEndpoint.Port } finally { $listener.Stop() }
+$profileDir=Join-Path $env:RUNNER_TEMP ('dw-profile-'+[guid]::NewGuid().ToString('N'))
+$argsForApp=@('--disable-gpu','--no-first-run','--remote-debugging-address=127.0.0.1',
+    "--remote-debugging-port=$env:DW_CDP_PORT",('--user-data-dir="'+$profileDir+'"'))
+$child=Start-Process -FilePath $exe -ArgumentList $argsForApp -PassThru -WindowStyle Hidden
 try {
-    $deadline=(Get-Date).AddSeconds(90)
-    do {
-        Start-Sleep -Milliseconds 500
-        $child.Refresh()
-        if ($child.HasExited) {throw 'Installed app exited early'}
-        $ready=$child.MainWindowHandle -ne 0 -and $child.MainWindowTitle -match 'DiskWarden' -and $child.Responding
-    } until ($ready -or (Get-Date) -gt $deadline)
-    if (!$ready) {throw 'Installed window not responsive'}
+    node scripts/verify-installed.mjs $target
+    if ($LASTEXITCODE -ne 0 -or $child.HasExited -or $child.Path -ne $exe) {
+        throw 'Installed application did not pass the UI and IPC checks'
+    }
     Write-Output "Verified DiskWarden $version files and responsive installed window"
 } finally {
     if (!$child.HasExited -and $child.Path -eq $exe) { $child.Kill($true); $child.WaitForExit() }
