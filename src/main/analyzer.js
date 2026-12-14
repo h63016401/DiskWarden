@@ -13,6 +13,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const native=require('./native');
 const {readable}=require('./content-safety');
 
 // Directories that are never worth walking: reparse points into other volumes,
@@ -135,6 +136,7 @@ async function analyze(root, opts = {}) {
   const hadNoAsar = process.noAsar;
   process.noAsar = true;
 
+  const reader=opts.native===false?null:native.worker(cancel);
   const started = Date.now();
   let files = 0;
   let dirs = 0;
@@ -175,7 +177,7 @@ async function analyze(root, opts = {}) {
 
     let entries;
     try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
+      entries = await native.entries(reader,dir);
     } catch {
       node.partial=node.unreadable=true;
       if(inProject) inProject.partial=true;
@@ -235,7 +237,7 @@ async function analyze(root, opts = {}) {
       } else if (e.isFile()) {
         let st;
         try {
-          const info=await fsp.lstat(full,{bigint:true});
+          const info=e.nativeStat || await fsp.lstat(full,{bigint:true});
           if (!info.isFile()) throw Error('changed');
           if(info.nlink>1n){
             const id=info.dev+':'+info.ino;
@@ -273,7 +275,7 @@ async function analyze(root, opts = {}) {
         }
 
         if (sz > smallestKept || largest.length < topN) {
-          const rec = { path: full, size: sz, mtime: st.mtimeMs, linked:st.linked, stamp:fileStamp(st.raw) };
+          const rec = { path: full, size: sz, mtime: st.mtimeMs, linked:st.linked, stamp:e.nativeStat?'':fileStamp(st.raw) };
           const at = largest.findIndex((x) => x.size < sz);
           if (at === -1) largest.push(rec);
           else largest.splice(at, 0, rec);
@@ -300,6 +302,15 @@ async function analyze(root, opts = {}) {
 
   try {
     await walk(root, rootNode, false);
+    // Only Node's own identity stamp can authorize later moves. Native
+    // enumeration is a read-only hint and never supplies that authorization.
+    for(const rec of largest){
+      if(cancel.cancelled) break;
+      if(rec.stamp) continue;
+      const stat=await fsp.lstat(rec.path,{bigint:true}).catch(()=>null);
+      if(stat?.isFile() && Number(stat.size)===rec.size && Number(stat.mtimeMs)===rec.mtime &&
+          (stat.nlink>1n)===rec.linked) rec.stamp=fileStamp(stat);
+    }
     if(specials.size && !cancel.cancelled){
       const flags=new Map();
       await readable([...specials.keys()],undefined,flags,cancel);
@@ -311,6 +322,7 @@ async function analyze(root, opts = {}) {
       }
     }
   } finally {
+    reader?.close();
     // Restore, or the rest of the app loses its ability to read from inside
     // its own archive.
     process.noAsar = hadNoAsar;
@@ -485,6 +497,13 @@ async function findDuplicates(sizeGroups, opts = {}) {
   const hadNoAsar = process.noAsar;
   process.noAsar = true;
 
+  const hasher=opts.native===false?null:native.worker(cancel);
+  async function digest(file,size,head){
+    const value=await hasher?.request('hash',{path:file,size,head},180000);
+    if(cancel.cancelled) return null;
+    if(value===undefined) return head?hashPart(file,Math.min(size,65536)):hashFull(file);
+    return typeof value==='string' && /^[a-f0-9]{64}$/.test(value)?value:null;
+  }
   const hashPart = (file, bytesToRead) =>
     new Promise((resolve) => {
       const h = crypto.createHash('sha256');
@@ -513,7 +532,7 @@ async function findDuplicates(sizeGroups, opts = {}) {
   let done = 0;
 
   try {
-    const available=await readable(candidates.flatMap(([,paths])=>paths));
+    const available=await readable(candidates.flatMap(([,paths])=>paths),undefined,null,cancel);
     for (const [size, paths] of candidates) {
       if (cancel.cancelled) break;
 
@@ -525,7 +544,7 @@ async function findDuplicates(sizeGroups, opts = {}) {
         if (!available.has(p)) continue;
         const stat=await fsp.lstat(p).catch(()=>null);
         if(!stat?.isFile() || stat.nlink!==1 || stat.isSymbolicLink()) continue;
-        const h = await hashPart(p, Math.min(65536, size));
+        const h = await digest(p,size,true);
         if (!h) continue;
         const l = byHead.get(h);
         if (l) l.push(p);
@@ -533,18 +552,19 @@ async function findDuplicates(sizeGroups, opts = {}) {
       }
 
       // Stage 2: full hash, only for files that survived stage 1.
-      for (const [, sameHead] of byHead) {
+      for (const [head, sameHead] of byHead) {
         if (sameHead.length < 2) continue;
         if (cancel.cancelled) break;
 
         // A head match on a file that fits inside the head IS a full match.
         if (size <= 65536) {
-          groups.push({ size, paths: sameHead, wasted: size * (sameHead.length - 1) });
+          groups.push({ hash:head, size, paths: sameHead, wasted: size * (sameHead.length - 1) });
           continue;
         }
         const byFull = new Map();
         for (const p of sameHead) {
-          const h = await hashFull(p);
+          if(cancel.cancelled) break;
+          const h = await digest(p,size,false);
           if (!h) continue;
           const l = byFull.get(h);
           if (l) l.push(p);
@@ -561,6 +581,7 @@ async function findDuplicates(sizeGroups, opts = {}) {
       onProgress?.({ done, total: candidates.length });
     }
   } finally {
+    hasher?.close();
     process.noAsar = hadNoAsar;
   }
 

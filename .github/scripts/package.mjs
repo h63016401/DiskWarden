@@ -19,6 +19,9 @@ for (const root of ['src', 'assets']) {
   }
 }
 
+const nativeName='diskwarden-native.exe';
+const helper=readFileSync(join('native','target','release',nativeName));
+if(!helper.equals(readFileSync(join('dist','win-unpacked','resources',nativeName)))) throw Error('Native helper mismatch');
 const installer = join('dist', meta.filename);
 const bytes = readFileSync(installer);
 if (bytes.toString('ascii', 0, 2) !== 'MZ' || bytes.readUInt32LE(bytes.readUInt32LE(60)) !== 0x4550) {

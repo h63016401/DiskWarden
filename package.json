@@ -1,6 +1,6 @@
 {
   "name": "diskwarden",
-  "version": "3.3.2",
+  "version": "3.4.0",
   "description": "Reclaim disk space from Docker/WSL virtual disks and Windows junk, with a tray monitor.",
   "author": "志豪 (國立中央大學)",
   "license": "MIT",
@@ -10,8 +10,10 @@
     "prepare-build": "node scripts/prepare-build.mjs",
     "start": "electron .",
     "dev": "electron . --dev",
-    "dist": "npm run icons && npm run prepare-build && electron-builder --win --x64 --publish never",
-    "pack": "npm run icons && npm run prepare-build && electron-builder --win --x64 --dir",
+    "native": "cargo build --release --locked --manifest-path native/Cargo.toml",
+    "verify:native": "cargo test --locked --manifest-path native/Cargo.toml && node --test scripts/verify-native.cjs",
+    "dist": "npm run native && npm run icons && npm run prepare-build && electron-builder --win --x64 --publish never",
+    "pack": "npm run native && npm run icons && npm run prepare-build && electron-builder --win --x64 --dir",
     "verify": "node scripts/verify-build.mjs",
     "verify:i18n": "node scripts/with-app.cjs 9333 scripts/verify-i18n.mjs",
     "benchmark:analysis": "node scripts/benchmark-analysis.cjs",
@@ -26,7 +28,7 @@
     "verify:icons": "node scripts/verify-icons.mjs",
     "verify:dist": "npm run verify:icons && npm run verify:asar && node scripts/with-app.cjs 9777 scripts/verify-desktop.mjs --built",
     "verify:storage": "node --test scripts/verify-storage.cjs scripts/verify-home.cjs scripts/verify-review.cjs scripts/verify-model-usage.cjs scripts/verify-analysis-history.cjs scripts/verify-cleanup.cjs scripts/verify-probes.cjs",
-    "verify:all": "npm run verify:storage && npm run verify:apps && npm run verify:docker && npm run verify:updates && npm run verify:ai && npm run verify:catalogue && npm run verify:compact && npm run verify:sunburst && npm run verify:asar && npm run verify:theme && npm run verify:compact-ui && npm run verify:i18n && npm run verify:analyze && npm run verify:overview && npm run verify:desktop",
+    "verify:all": "npm run verify:native && npm run verify:storage && npm run verify:apps && npm run verify:docker && npm run verify:updates && npm run verify:ai && npm run verify:catalogue && npm run verify:compact && npm run verify:sunburst && npm run verify:asar && npm run verify:theme && npm run verify:compact-ui && npm run verify:i18n && npm run verify:analyze && npm run verify:overview && npm run verify:desktop",
     "shoot": "electron scripts/shoot-docs.mjs",
     "shoot:analyze": "electron scripts/shoot-docs.mjs --analyze",
     "install:verify": "node scripts/install-and-verify.cjs",
@@ -62,6 +64,9 @@
       "src/**/*",
       "assets/**/*",
       "!**/*.map"
+    ],
+    "extraResources": [
+      { "from": "native/target/release/diskwarden-native.exe", "to": "diskwarden-native.exe" }
     ],
     "win": {
       "target": [

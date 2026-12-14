@@ -1,0 +1,152 @@
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::Read,
+    os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawHandle,
+    },
+    path::Path,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FileStandardInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_STANDARD_INFO,
+};
+
+pub const REMOTE: u32 = 0x441000;
+pub const REPARSE: u32 = 0x400;
+
+pub fn local(s: &str) -> Option<&Path> {
+    let p = Path::new(s);
+    let b = s.as_bytes();
+    (b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && b[2] == b'\\'
+        && !s[2..].contains(':')
+        && !s.split(['\\', '/']).any(|x| x == ".." || x == ".")
+        && p.is_absolute())
+    .then_some(p)
+}
+
+#[derive(Serialize)]
+struct Entry {
+    name: String,
+    flags: u32,
+    info: Option<(u64, u64, u64, u32, String)>,
+}
+
+fn standard(file: &File) -> Option<FILE_STANDARD_INFO> {
+    let mut size = FILE_STANDARD_INFO::default();
+    // The file stays open and the output struct has exactly the requested size.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileStandardInfo,
+            (&mut size as *mut FILE_STANDARD_INFO).cast(),
+            std::mem::size_of_val(&size) as u32,
+        )
+    };
+    (ok != 0
+        && size.AllocationSize >= 0
+        && size.EndOfFile >= 0
+        && !size.Directory
+        && !size.DeletePending)
+        .then_some(size)
+}
+fn identity(file: &File) -> Option<BY_HANDLE_FILE_INFORMATION> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+    (ok != 0 && info.dwFileAttributes & REPARSE == 0).then_some(info)
+}
+fn stats(path: &Path) -> Option<(u64, u64, u64, u32, String)> {
+    let f = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let size = standard(&f)?;
+    let raw = identity(&f)?;
+    let id = (u64::from(raw.nFileIndexHigh) << 32) | u64::from(raw.nFileIndexLow);
+    if id == 0 || raw.nNumberOfLinks == 0 {
+        return None;
+    }
+    let mt = (u64::from(raw.ftLastWriteTime.dwHighDateTime) << 32)
+        | u64::from(raw.ftLastWriteTime.dwLowDateTime);
+    Some((
+        size.EndOfFile as u64,
+        size.AllocationSize as u64,
+        mt.saturating_sub(116444736000000000) / 10000,
+        raw.nNumberOfLinks,
+        format!("{}:{}", raw.dwVolumeSerialNumber, id),
+    ))
+}
+pub fn directory(req: &Value) -> Option<Value> {
+    let dir = local(req["path"].as_str()?)?;
+    let flags = fs::symlink_metadata(dir).ok()?.file_attributes();
+    if flags & (REPARSE | REMOTE) != 0 {
+        return Some(json!({"blocked":true}));
+    }
+    let mut rows = Vec::new();
+    for e in fs::read_dir(dir).ok()? {
+        let e = e.ok()?;
+        let name = e.file_name().into_string().ok()?;
+        let flags = e.metadata().ok()?.file_attributes();
+        let info = if flags & (0x10 | REPARSE | REMOTE) == 0 {
+            stats(&e.path())
+        } else {
+            None
+        };
+        rows.push(Entry { name, flags, info });
+        if rows.len() > 100000 {
+            return None;
+        }
+    }
+    serde_json::to_value(rows).ok()
+}
+
+pub fn hash(req: &Value) -> Option<Value> {
+    let path = local(req["path"].as_str()?)?;
+    let size = req["size"].as_u64()?;
+    let head = req["head"].as_bool()?;
+    let blocked = || Some(Value::Null);
+    let Ok(before) = fs::symlink_metadata(path) else {
+        return blocked();
+    };
+    if before.file_attributes() & (REMOTE | REPARSE | 0x10) != 0 || before.len() != size {
+        return blocked();
+    }
+    // Deny concurrent writers, do not follow a newly substituted link.
+    let Ok(mut file) = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+    else {
+        return blocked();
+    };
+    let Some(info) = identity(&file) else {
+        return blocked();
+    };
+    if info.nNumberOfLinks != 1
+        || info.dwFileAttributes & REMOTE != 0
+        || file.metadata().ok()?.len() != size
+    {
+        return blocked();
+    }
+    let mut remaining = if head { size.min(65536) } else { size };
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0u8; 128 * 1024];
+    while remaining > 0 {
+        let n = remaining.min(buffer.len() as u64) as usize;
+        if file.read_exact(&mut buffer[..n]).is_err() {
+            return blocked();
+        }
+        digest.update(&buffer[..n]);
+        remaining -= n as u64;
+    }
+    Some(json!(format!("{:x}", digest.finalize())))
+}

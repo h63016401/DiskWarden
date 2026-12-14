@@ -1,16 +1,20 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**3.3.2 stable** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.4.0 stable** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
-**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.3.2/DiskWarden-Setup-3.3.2.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.3.2) · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.4.0/DiskWarden-Setup-3.4.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.4.0) · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
 ![The 3.3 overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
 In this example, AI tools use **61.6 GiB**. Only **3.74 GiB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 3.x interface with sample data.
 
 ## First scan
+
+### Read-only scanning and duplicate files
+
+Disk usage uses Rust to enumerate local entries and allocated space. Duplicate detection compares the first 64 KiB, then hashes matching candidates with SHA-256. It skips hard links and cloud files that require downloading. Before moving files to the Recycle Bin, the app still verifies each selection and at least one independent unselected copy. The original scanner remains available if the native helper cannot start.
 
 ### What gets attached to a report?
 
@@ -68,15 +72,15 @@ A full scan now queries the system volume, WSL, hibernation and Recycle Bin in o
 
 | Current version | What to do |
 | --- | --- |
-| New installation or 1.x | Download and run `DiskWarden-Setup-3.3.2.exe`. Upgrading from 1.x requires this one manual installation. |
-| Installed 2.0 through 3.3.1 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
-| Installed 3.3.2 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
+| New installation or 1.x | Download and run `DiskWarden-Setup-3.4.0.exe`. Upgrading from 1.x requires this one manual installation. |
+| Installed 2.0 through 3.3.2 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
+| Installed 3.4.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-![An upgrade from 3.3.1 to 3.3.2. The banner offers View release and Update & restart](docs/img/en/update.png)
+![An upgrade from 3.3.2 to 3.4.0. The banner offers View release and Update & restart](docs/img/en/update.png)
 
 The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
-> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-3.3.2.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
+> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-3.4.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
 
 ## Uninstall and leftovers
 
@@ -271,7 +275,7 @@ Switch between English and Traditional Chinese, choose a light or dark theme, or
 
 ## Build and test
 
-Use Windows x64 and Node.js 22. Quit any installed copy from the tray before running `npm start` for development. DiskWarden uses Electron 43. The main process handles disk operations through a limited set of calls exposed by an isolated preload script.
+Use Windows x64, Node.js 22 and stable Rust for Windows x64. Install the MSVC build tools for the MSVC target. Run `npm run native` before `npm start` to use the native scanner. The installer includes the compiled helper. Quit any installed copy from the tray before running `npm start` for development. DiskWarden uses Electron 43. The main process handles disk operations through a limited set of calls exposed by an isolated preload script.
 
 ```powershell
 npm ci
@@ -280,7 +284,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-3.3.2.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers changes to cache files, diagnostic filtering, uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
+The local build creates `dist/DiskWarden-Setup-3.4.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers changes to cache files, diagnostic filtering, uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>

@@ -19,7 +19,7 @@ $install=Start-Process -FilePath $setup -ArgumentList "/S /currentuser /D=$targe
 if ($install.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $uninstall)) {
     throw "Install failed ($($install.ExitCode))"
 }
-$files=@('DiskWarden.exe','resources\app.asar','resources\app-update.yml')
+$files=@('DiskWarden.exe','resources\app.asar','resources\app-update.yml','resources\diskwarden-native.exe')
 foreach ($file in $files) {
     if ((Get-FileHash -LiteralPath (Join-Path $target $file)).Hash -ne
         (Get-FileHash -LiteralPath (Join-Path 'dist\win-unpacked' $file)).Hash) {

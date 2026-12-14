@@ -1,0 +1,74 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {createHash}=require('node:crypto');
+const native=require('../src/main/native');
+const {analyze,findDuplicates}=require('../src/main/analyzer');
+const {guardCopies}=require('../src/main/content-safety');
+async function fixture(t){
+  const parent=await fs.realpath(os.tmpdir());
+  const root=await fs.mkdtemp(path.join(parent,'dw-native-'));
+  t.after(async()=>{
+    const real=await fs.realpath(root);
+    assert.ok(real===root && path.dirname(real)===parent && /^dw-native-\w+$/.test(path.basename(real)));
+    await fs.rm(root,{recursive:true,force:true,maxRetries:3});
+  });
+  async function write(name,data){
+    const file=path.join(root,name);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,data);
+    return file;
+  }
+  return {root,write};
+}
+
+test('native enumeration preserves Node stamps, links, projects and ASAR file sizes',async t=>{
+  const {root,write}=await fixture(t);
+  const one=await write('專案/node_modules/app.asar','weights');
+  await write('專案/package.json','{}');
+  const outside=await write('other/blob','0123456789');
+  await fs.link(outside,path.join(root,'other','alias'));
+  await fs.symlink(path.dirname(one),path.join(root,'redirect'),'junction');
+  assert.equal(await native.once('hello',{}),'1.0.0');
+  const rows=await native.once('directory',{path:path.dirname(one)});
+  assert.equal(rows[0].info[0],7);
+  assert.ok((await native.once('directory',{path:path.join(root,'redirect')})).blocked);
+  const a=await analyze(root);
+  const b=await analyze(root,{native:false});
+  for(const key of ['size','files','links']) assert.equal(a.root[key],b.root[key],key);
+  // NTFS resident allocations can be smaller than one Node 512-byte block.
+  const allocated=await Promise.all(['專案','專案/node_modules','other'].map(dir=>native.once('directory',{path:path.join(root,dir)})));
+  const unique=new Map(allocated.flat().filter(row=>row.info).map(row=>[row.info[4],row.info[1]]));
+  assert.equal(a.root.allocated,[...unique.values()].reduce((n,b)=>n+b,0));
+  assert.equal(a.stats.bytes,19);
+  assert.equal(a.largest.find(r=>r.path===one).stamp,b.largest.find(r=>r.path===one).stamp);
+  assert.deepEqual(a.projects,b.projects);
+  assert.equal(await native.once('hash',{path:outside,size:10,head:false}),null);
+});
+test('hash the full content and keep an independently verified duplicate',async t=>{
+  const {write}=await fixture(t);
+  const data=Buffer.alloc(1024*1024,3);
+  const a=await write('甲.bin',data),b=await write('乙.bin',data);
+  const hash=createHash('sha256').update(data).digest('hex');
+  assert.equal(await native.once('hash',{path:a,size:data.length,head:false}),hash);
+  assert.equal(await native.once('hash',{path:a,size:100,head:true}),null);
+  data[data.length-1]=5;
+  const c=await write('丙.bin',data);
+  const sets=[[data.length,[a,b,c]]];
+  const result=await findDuplicates(sets);
+  assert.deepEqual(result,await findDuplicates(sets,{native:false}));
+  assert.deepEqual(result.groups[0].paths,[a,b]);
+  assert.equal((await guardCopies(result.groups,[a,b])).size,2);
+  assert.equal((await guardCopies(result.groups,[a])).size,0);
+  await fs.writeFile(b,data);
+  assert.equal((await guardCopies(result.groups,[a])).size,1);
+});
+test('unknown operations fail closed and an already cancelled walk stops immediately',async t=>{
+  const {root}=await fixture(t);
+  assert.equal(await native.once('unrecognized',{}),null);
+  const result=await analyze(root,{cancel:{cancelled:true}});
+  assert.ok(result.stats.cancelled);
+});
