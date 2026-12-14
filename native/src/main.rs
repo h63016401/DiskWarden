@@ -3,6 +3,7 @@ use std::io::{self, BufRead, Write};
 mod apps;
 mod developer;
 mod scan;
+mod watch;
 
 fn dispatch(req: &Value) -> Option<Value> {
     if req["v"] != 1 {
@@ -14,6 +15,7 @@ fn dispatch(req: &Value) -> Option<Value> {
         "docker" => developer::docker(req),
         "processes" => apps::processes(),
         "leftovers" => apps::leftovers(req),
+        "sample" => watch::sample(req),
         "hash" => scan::hash(req),
         "hello" => Some(json!(env!("CARGO_PKG_VERSION"))),
         _ => None,

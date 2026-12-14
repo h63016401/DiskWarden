@@ -273,6 +273,7 @@ const aiView = (() => {
       $('scanStatus').hidden=true;
       render();
     }
+    if(notice && notice!=='cancelled') issues.remember({operation:'ai',reason:notice,failed:1});
     return !notice;
   }
 
@@ -286,12 +287,17 @@ const aiView = (() => {
     if (!await confirmDialog({title:t('ai.confirm'),bodyHtml})) return;
     if (snapshot!==data || job) {notice='stale';render();return;}
     job='clean';
+    issues.mark('ai.confirm');
     showProgress(t('ai.checking'));
     $('cleanDial').hidden=false;
     desktop.dial('clean',0,list.length);
     try {
       const result=await window.dw.aiClean(snapshot.batch,list.map(i=>i.id));
-      if (result.error) { $('pTitle').textContent=t('ai.'+result.error); return; }
+      if (result.error) {
+        $('pTitle').textContent=t('ai.'+result.error);
+        issues.result({operation:'ai',reason:result.error,selected:list.length,failed:1},[]);
+        return;
+      }
       const skipped=desktop.sum(result.results,'skipped');
       $('pTitle').textContent=t(skipped?'ai.incomplete':'ai.complete');
       $('pResult').textContent=result.removed?bytes(result.bytes):t('ai.noChange');
@@ -299,9 +305,16 @@ const aiView = (() => {
       $('pResult').hidden=false;
       logLine(t('ai.removed',{n:result.removed,size:bytes(result.bytes)}));
       if (result.delta!==null) logLine(t('ai.delta',{size:desktop.signed(result.delta)}));
-      if (skipped) logLine(t('ai.skipped',{n:skipped}));
+      if (skipped) {
+        logLine(t('ai.skipped',{n:skipped}));
+        issues.result({operation:'ai',reason:'partial',selected:list.length,skippedItems:result.results.filter(i=>i.skipped).length},[]);
+      }
       for (const r of result.results) if (r.busy) logLine(t('ai.idle',{tool:r.tool}));
-    } catch { $('pTitle').textContent=t('ai.incomplete'); logLine(t('ai.warning')); }
+    } catch (error) {
+      $('pTitle').textContent=t('ai.incomplete');
+      logLine(t('ai.warning'));
+      issues.result({operation:'ai',reason:'failed',selected:list.length,code:issues.category(error)},[]);
+    }
     finally {
       $('cleanDial').hidden=true;
       setProgress(1);

@@ -34,7 +34,10 @@ const storageView=(()=>{
       const result=await window.dw.storageWatch(action,index);
       if(action==='cloud') clouds=result;
       else if(action!=='open') folders=result;
-    } catch {error=true;}
+    } catch (err) {
+      error=true;
+      issues.remember({operation:'watch',reason:'failed',code:issues.category(err),failed:1});
+    }
     finally {working=false;paint();}
   }
   function wire(){

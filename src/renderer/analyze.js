@@ -585,7 +585,7 @@
     setRunning(false);
 
     if (!res.ok) {
-      if (!res.cancelled) window.DW.showBanner(t('an.failed', { msg: res.errorText || '' }));
+      if (!res.cancelled) window.DW.showBanner(t('an.failed', { msg: res.errorText || '' }),'error',{operation:'analysis',reason:'failed',failed:1});
       if (!A.tree) $('anEmpty').hidden = false;
       return;
     }

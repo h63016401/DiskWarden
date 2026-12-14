@@ -54,6 +54,11 @@ async function waitForCdp(timeoutMs = 60000) {
 (async () => {
   await checkPort();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-verify-'));
+  if (path.basename(script)==='verify-overview.mjs') {
+    fs.writeFileSync(path.join(profile,'cleans.json'),JSON.stringify([{
+      schema:2,at:Date.now()-60000,source:'manual',items:2,skippedFiles:5,freed:1024**2
+    }]));
+  }
   if (path.basename(script)==='verify-analyze.mjs') {
     const at=Date.now()-86400000;
     fs.writeFileSync(path.join(profile,'history.json'),JSON.stringify([{at,free:1024},{at:at+3600000,free:2048}]));

@@ -63,7 +63,7 @@ async function entries(w,dir){
     if(info){
       const [size,allocated,mtimeMs,nlink,id]=info;
       if([size,allocated,mtimeMs,nlink].every(Number.isSafeInteger)&&nlink>0 && /^\d+:\d+$/.test(id)){
-        const [dev,ino]=id.split(':').map(BigInt);
+        const [dev,ino]=nlink>1?id.split(':'):[null,null];
         nativeStat={size,blocks:allocated/512,mtimeMs,nlink:BigInt(nlink),dev,ino,isFile:()=>true};
       }
     }

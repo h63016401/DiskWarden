@@ -159,11 +159,8 @@ check('version line is not a raw key', !/^set\./.test(settings.versionAfter));
 // The pill and the line must agree: a pill without "newer" text is a bug.
 const saysNewer = /available|有新版/.test(settings.versionAfter);
 check('update pill matches the version line', settings.pillHidden === !saysNewer, settings.pillHidden ? 'no pill' : settings.pillText);
-if (settings.logHidden) {
-  skip('clean log', 'nothing has been cleaned on this machine yet');
-} else {
-  check('clean log has rows and a total', settings.logRows > 0 && /\d/.test(settings.logTotal), settings.logTotal);
-}
+check('clean log is visible with a total',!settings.logHidden && settings.logRows>0 && /\d/.test(settings.logTotal),settings.logTotal);
+check('skipped files and processed items are distinct',await ev(`document.querySelector('#histList .cleanlog-row').textContent.includes(window.DW.t('repair.skipCount',{n:5}))`));
 
 // --- console ---------------------------------------------------------------
 console.log('\nconsole:');

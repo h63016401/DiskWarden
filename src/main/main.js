@@ -368,6 +368,9 @@ function createWindow() {
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
   if (IS_DEV) win.webContents.openDevTools({ mode: 'detach' });
 
+  win.on('show',()=>{
+    if(sampling || lastScan?.summaryOnly) doScan().catch(()=>{});
+  });
   win.on('close', (e) => {
     // Closing hides to tray; only the tray's Quit really exits.
     if (!quitting) {
@@ -415,14 +418,19 @@ function applyAutoLaunch() {
 // that arrives mid-scan waits for that scan rather than getting null back.
 let busy = false;
 let inFlight = null;
+let sampling=false;
 
-async function doScan({ force = false } = {}) {
-  if (inFlight) return inFlight;
+async function doScan({ force = false,background=false } = {}) {
+  if(inFlight){
+    const current=await inFlight;
+    return current?.summaryOnly && !background ? doScan({force}) : current;
+  }
   if (busy && !force && lastScan) return lastScan;
   busy = true;
+  sampling=background;
   inFlight = (async () => {
     try {
-      const res = filterScan(await scanner.scanAll(stage=>win?.webContents.send('scan:stage',stage)));
+      const res = filterScan(await scanner.scanAll(stage=>{if(!background) win?.webContents.send('scan:stage',stage);},background));
       lastScan = res;
       refreshTray();
       await monitor.record('standard', standardUsage(res.items,res.docker?.stats));
@@ -435,11 +443,12 @@ async function doScan({ force = false } = {}) {
       if (tracker.report().length) tracker.refresh().then(rows=>{
         if (win && !win.isDestroyed()) win.webContents.send('folders:changed',rows);
       }).catch(()=>{});
-      win?.webContents.send('scan-update', res);
+      if(!background) win?.webContents.send('scan-update', res);
       maybeNotify(res);
       return res;
     } finally {
       busy = false;
+      sampling=false;
       inFlight = null;
     }
   })();
@@ -487,7 +496,7 @@ function startSampling() {
   const ms = Math.max(5, Number(settings.sampleMinutes) || 30) * 60000;
   sampleTimer = setInterval(() => {
     if (!busy && !analysisCancel && !activeWrites) {
-      doScan().catch(() => {});
+      doScan({background:!win?.isVisible()}).catch(() => {});
       sampleAI().catch(() => {});
     }
   }, ms);

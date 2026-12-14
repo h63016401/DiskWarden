@@ -6,6 +6,7 @@ const scannedFiles=require('./scanned-files');
 const deepBudget={maxEntries:300000,timeBudgetMs:90000};
 
 function invalidReason(previous,ids,proof,retention,now=Date.now()){
+  if(previous?.summaryOnly) return 'replaced';
   if(!previous || !proof || !Number.isFinite(previous.when) || proof.when!==previous.when ||
       (proof.revision??0)!==(previous.revision??0)) return 'replaced';
   if(now<previous.when || now-previous.when>1800000) return 'expired';

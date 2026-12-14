@@ -166,6 +166,7 @@ const appsView = (() => {
       const res=await fn();
       if (res?.error) {
         message=res.error;
+        issues.remember({operation:'apps',reason:message,failed:1});
         result=null;
         locks=null;
         if (current && stage==='moving' && ['running','denied'].includes(message)) {

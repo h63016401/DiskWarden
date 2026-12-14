@@ -428,19 +428,31 @@ async function pool(list, limit, fn) {
   return out;
 }
 
-async function scanWindows(batch) {
+// A tray sample holds only counts and sizes. It cannot become a cleanup plan.
+async function sampleWindows(targets=WIN_TARGETS){
+  const roots=new Set();
+  for(const t of targets){
+    if(t.special || t.filter) continue;
+    for(const d of (t.dirs || (t.dir?[t.dir]:[])).map(expand)) if(fs.existsSync(d)) roots.add(d);
+  }
+  const rows=await require('./storage-watch').sample([...roots],false,60000);
+  return new Map((rows||[]).map(row=>[row.path,row]));
+}
+async function scanWindows(batch,background=false) {
   // Targets are independent, so measure several at once. Serially, the
   // developer caches alone (pip, uv, gradle: tens of thousands of small files
   // each) pushed the scan from ~5 s to ~14 s; readdir on an SSD parallelises
   // well, and a pool keeps a pathological directory from starving the rest.
-  const results = await pool(WIN_TARGETS, 6, t=>measureTarget(t,{batch}));
+  const samples=background?await sampleWindows():null;
+  const results = await pool(WIN_TARGETS, 6, t=>measureTarget(t,{batch,samples}));
   return results.filter(Boolean);
 }
 
 /** Measure one target; null when it is absent, empty or unreadable. */
 async function measureTarget(t,options={}) {
-  const records=scannedFiles.supported(t)?[]:null;
+  const records=!options.samples && scannedFiles.supported(t)?[]:null;
   const budget={...options,records};
+  const sizeOf=dir=>options.samples?.get(dir) || dirSize(dir,budget);
   const finish=item=>scannedFiles.remember(item,records);
   try {
     if (t.special === 'recyclebin') {
@@ -484,7 +496,7 @@ async function measureTarget(t,options={}) {
       const present = [], stamps=[];
       for (const d of t.dirs.map(expand)) {
         if (!d || !fs.existsSync(d)) continue;
-        const r = await dirSize(d,budget);
+        const r = await sizeOf(d);
         size += r.size;
         stamps.push(r.stamp);
         files += r.files;
@@ -519,7 +531,7 @@ async function measureTarget(t,options={}) {
       return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, stamp:signature.digest("hex") }) : null;
     }
 
-    const { size, files, partial, stamp } = await dirSize(dir,budget);
+    const { size, files, partial, stamp } = await sizeOf(dir);
     // `partial` means the walk hit its budget, so the number is a floor.
     // The renderer appends the estimate note to the normal description.
     return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, partial, stamp }) : null;
@@ -554,7 +566,7 @@ async function scanDrive(driveLetter,batch) {
   };
 }
 
-async function scanAll(onStage=()=>{}) {
+async function scanAll(onStage=()=>{},background=false) {
   const measure=async (stage,scan)=>{
     const result=await scan();
     onStage(stage);
@@ -565,11 +577,11 @@ async function scanAll(onStage=()=>{}) {
     measure('drive',()=>scanDrive(null,batch)),
     measure('docker',scanDocker),
     measure('vhdx',()=>scanVhdx(batch)),
-    measure('windows',()=>scanWindows(batch)),
+    measure('windows',()=>scanWindows(batch,background)),
   ]);
   const items = [...dockerRes.items, ...vhdx, ...windows].filter((i) => i.size > 0);
   return {
-    when: Date.now(),
+    when: Date.now(),summaryOnly:background,
     drive,
     docker: { available: dockerRes.available, stats: dockerRes.stats },
     items,
@@ -581,6 +593,6 @@ async function scanAll(onStage=()=>{}) {
 }
 
 module.exports = {
-  measureTarget, scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside, cacheUsage,
+  sampleWindows, measureTarget, scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside, cacheUsage,
   containersWithoutRestartPolicy, dockerAvailable, WIN_TARGETS,
 };

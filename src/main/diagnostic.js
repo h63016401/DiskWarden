@@ -4,8 +4,8 @@ const os=require('node:os');
 const targets=new Set([...WIN_TARGETS.map(t=>t.id),'docker.buildcache','docker.images.unused',
   'docker.volumes.orphan','docker.containers.stopped']);
 const reasons=new Set(['manual','scan','busy','replaced','expired','scope','policy','protected','changed',
-  'partial','limit','unavailable','failed','locked','unexpected','refresh']);
-const operations=new Set(['scan','measure','cleanup','compact','general']);
+  'partial','limit','denied','running','stale','unavailable','failed','locked','unexpected','refresh']);
+const operations=new Set(['scan','measure','cleanup','compact','general','analysis','apps','ai','watch']);
 const count=n=>Number.isSafeInteger(n)&&n>=0?Math.min(n,999999):0;
 function target(id){
   if(targets.has(id)) return id;
@@ -17,7 +17,7 @@ function target(id){
 // Construct from enumerated fields only. Never include raw exception strings,
 // file names, environment variables, logs, host identity or image IDs.
 const events=new Set(['scan.start','scan.done','scan.failed','measure.start','measure.done','measure.limit','measure.failed',
-  'cleanup.confirm','cleanup.done','cleanup.failed','compact.confirm','compact.done','compact.failed','general.failed','retry']);
+  'cleanup.confirm','cleanup.done','cleanup.partial','cleanup.failed','compact.confirm','compact.done','compact.failed','general.failed','retry','analysis.failed','apps.failed','ai.failed','watch.failed','ai.confirm']);
 const categories=new Set(['access','busy','missing','space','timeout','io','other']);
 function timeline(input){
   if(!Array.isArray(input)) return [];

@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {run} = require('./util');
+const native=require('./native');
 const DAY=86400000;
 const valid=n=>Number.isSafeInteger(n) && n>=0;
 const local=p=>typeof p==='string' && /^[a-z]:\\[^\\]/i.test(p) && !/[?*]/.test(p);
@@ -31,9 +32,24 @@ function forecast(history, now=Date.now()) {
   return {rate,samples:days.size,days:last.free===0?0:rate>0?Math.ceil(last.free/rate):null};
 }
 
+async function sample(roots,split=false,limit=120000){
+  if(!roots.length) return [];
+  if(!roots.every(local)) return null;
+  const rows=await native.once('sample',{roots,split,limit},35000);
+  if(!Array.isArray(rows)||rows.length!==roots.length || !rows.every((s,i)=>s?.path===roots[i] &&
+    [s.local,s.online,s.pinned,s.size,s.files].every(valid) && s.local+s.online+s.pinned===s.size &&
+    typeof s.partial==='boolean' && Array.isArray(s.children) &&
+    s.children.every(c=>typeof c.name==='string' && valid(c.local)))) return null;
+  return rows;
+}
 async function measure(roots,split=false) {
   if (!roots.length) return [];
   if (!roots.every(local)) throw Error('local folders only');
+  const rows=await sample(roots,split);
+  if(rows){
+    if(split) for(const row of rows) row.children.sort((a,b)=>b.local-a.local);
+    return rows;
+  }
   const script=fs.readFileSync(path.join(__dirname,'storage-metadata.ps1'),'utf8');
   const r=await run(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
     ['-NoProfile','-NonInteractive','-Command',script],
@@ -106,4 +122,4 @@ function cloudRoots(env) {
   }
   return result;
 }
-module.exports={forecast,measure,createTracker,cloudRoots};
+module.exports={sample,forecast,measure,createTracker,cloudRoots};

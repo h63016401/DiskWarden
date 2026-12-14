@@ -15,7 +15,10 @@ const issues=(()=>{
   }
   function remember(data){
     const {operation,reason,code}=data;
-    mark(operation+'.'+(operation==='measure'&&reason==='limit'?'limit':'failed'),reason,code);
+    const partial=operation==='cleanup' && data.failed===0 &&
+      (data.changed>0 || data.locked>0 || data.skippedItems>0);
+    const event=partial?'cleanup.partial':operation==='measure' && reason==='limit'?'measure.limit':operation+'.failed';
+    mark(event,reason,code);
     const now=performance.now();
     recent={...data,events:events.map(({at,...e})=>({...e,age:Math.round((now-at)/1000)}))};
     return recent;
@@ -76,5 +79,5 @@ const issues=(()=>{
     window.addEventListener('error',unexpected);
     window.addEventListener('unhandledrejection',unexpected);
   }
-  return {wire,attach,result,mark,category};
+  return {wire,attach,result,mark,category,remember};
 })();

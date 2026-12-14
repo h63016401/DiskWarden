@@ -88,28 +88,46 @@ fn stats(path: &Path) -> Option<(u64, u64, u64, u32, String)> {
 pub fn directory(req: &Value) -> Option<Value> {
     let dir = local(req["path"].as_str()?)?;
     let flags = fs::symlink_metadata(dir).ok()?.file_attributes();
-    if flags & (REPARSE | REMOTE) != 0 {
+    if flags & REMOTE != 0 || (flags & REPARSE != 0 && !crate::watch::cloud(dir)) {
         return Some(json!({"blocked":true}));
     }
     let mut rows = Vec::new();
     for e in fs::read_dir(dir).ok()? {
         let e = e.ok()?;
         let name = e.file_name().into_string().ok()?;
-        let flags = e.metadata().ok()?.file_attributes();
-        let info = if flags & (0x10 | REPARSE | REMOTE) == 0 {
-            stats(&e.path())
-        } else {
-            None
-        };
+        let mut flags = e.metadata().ok()?.file_attributes();
+        // Preserve placeholder sizes in the analysis tree. Cloud files are
+        // counted by metadata only and still rejected by the hashing path.
+        if flags & REPARSE != 0 && crate::watch::cloud(&e.path()) {
+            flags &= !REPARSE;
+        }
         rows.push(Entry {
             name,
             flags,
-            info,
+            info: None,
             project: None,
         });
         if rows.len() > 100000 {
             return None;
         }
+    }
+    let inspect = |batch: &mut [Entry]| {
+        for row in batch {
+            if row.flags & (0x10 | REPARSE | REMOTE) == 0 {
+                row.info = stats(&dir.join(&row.name));
+            }
+        }
+    };
+    // Bound concurrent handles and keep the original enumeration order.
+    if rows.len() >= 64 && rows.iter().filter(|r| r.flags & 16 == 0).take(64).count() >= 64 {
+        let chunk = rows.len().div_ceil(4);
+        std::thread::scope(|scope| {
+            for batch in rows.chunks_mut(chunk) {
+                scope.spawn(move || inspect(batch));
+            }
+        });
+    } else {
+        inspect(&mut rows);
     }
     let cargo = rows
         .iter()
