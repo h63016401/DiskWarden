@@ -85,3 +85,22 @@ test('native diagnostics count weight ownership, verify project markers and clam
   assert.deepEqual(await native.once('docker',{rows:[['2GB','1GiB (54%)'],['5MB','7MB']]}),
     [[2e9,1073741824],[5e6,5e6]]);
 });
+test('native activity stays local, application paths match only directory boundaries',async t=>{
+  const {root,write}=await fixture(t);
+  const live=await native.once('processes',{});
+  assert.ok(live.some(p=>p.toLowerCase()===process.execPath.toLowerCase()));
+  const location=path.join(root,'Sample');
+  await write('Sample/config','abc');
+  const helpers=await native.once('leftovers',{path:location});
+  assert.deepEqual(helpers,['config']);
+  const raw={scope:'user',key:'Sample',name:'Sample',command:'uninstall.exe',location};
+  const io={programs:[root],user:root,read:async()=>[raw],processes:async()=>[path.join(root,'Sample2','run.exe')]};
+  const apps=require('../src/main/apps').createApps(io);
+  assert.equal((await apps.list()).items[0].running,false);
+  io.processes=async()=>[path.join(location,'run.exe')];
+  const result=await apps.list();
+  assert.equal(result.items[0].running,true);
+  assert.ok(!JSON.stringify(result).includes('run.exe'));
+  await fs.symlink(root,path.join(location,'cycle'),'junction');
+  assert.equal(await native.once('leftovers',{path:location}),false);
+});

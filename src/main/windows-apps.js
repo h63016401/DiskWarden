@@ -2,6 +2,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const native=require('./native');
 const { run } = require('./util');
 
 // Read ARP directly. Never query Win32_Product (which can start MSI repairs),
@@ -158,7 +159,13 @@ function windowsApps(shell) {
     stores:{ roaming:e.APPDATA, local:e.LOCALAPPDATA, low:path.join(e.USERPROFILE,'AppData','LocalLow'), shared:e.ProgramData },
     msiexec:path.join(system32,'msiexec.exe'),
     read:() => query(inventory),
-    active:() => query(activity),
+    processes:()=>native.once('processes',{}),
+    active:async()=>{
+      // Keep the service and process guard even when the native snapshot is incomplete.
+      const [paths,extra]=await Promise.all([query(activity),native.once('processes',{})]);
+      if(!Array.isArray(paths)) throw Error('Process inventory unavailable');
+      return Array.isArray(extra)?paths.concat(extra):paths;
+    },
     icons:items=>request(resources,{mode:'icons',items}),
     holders:items=>request(resources,{mode:'holders',items}),
     backup:entry=>request(registration,{mode:'backup',entry}),

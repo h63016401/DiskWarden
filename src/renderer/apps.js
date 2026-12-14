@@ -39,7 +39,7 @@ const appsView = (() => {
     const via=a.method==='settings'?'settingsBtn':a.method;
     const canForce=a.force && (!result || result.force);
     return `<header class="app-heading">${tile(a)}
-        <div><h2>${esc(a.name)}</h2><small>${esc([a.publisher,a.version].filter(Boolean).join(' · '))}</small></div>
+        <div><h2>${esc(a.name)}</h2><small>${esc([a.running?label('inUse'):null,a.publisher,a.version].filter(Boolean).join(' · '))}</small></div>
         ${installed?'':`<span>${glyph('circle-check')}${label(a.uncertain?'unknownOwner':'removed')}</span>`}</header>
       ${mode==='orphans'?`<p class="orphan-hint">${label(a.uncertain?'unverified':'known')}</p>`:''}
       ${result || !installed?'':`<dl class="app-facts">
@@ -110,7 +110,7 @@ const appsView = (() => {
     el('appRows').innerHTML=rows.map(a=>`<button data-app="${a.id}" aria-pressed="${multi?batch.has(a.id):a===current}"
       ${multi && (a.method==='settings'||removed.has(a.id))?'disabled':''}>
       ${multi?`<i class="queue-check">${batch.has(a.id)?glyph('check'):''}</i>`:''}
-      ${tile(a)}<span><b>${esc(a.name)}</b><small>${esc(a.publisher||a.version||label('unknown'))}</small></span>
+      ${tile(a)}<span><b>${esc(a.name)}</b><small>${a.running?esc(label('inUse'))+' · ':''}${esc(a.publisher||a.version||label('unknown'))}</small></span>
       <span>${orphan?a.locations:removed.has(a.id)?label('removed'):multi&&a.method==='settings'?'—':a.size?bytes(a.size):'—'}</span></button>`).join('');
     el('appRows').classList.toggle('queue-rows',multi);
     el('appRows').scrollTop=scroll;

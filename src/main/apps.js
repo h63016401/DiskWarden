@@ -2,6 +2,7 @@
 const path = require('node:path');
 const fs = (process.versions.electron ? require('original-fs') : require('node:fs')).promises;
 const { createHash, randomUUID } = require('node:crypto');
+const native=require('./native');
 const { recovery } = require('./recovery');
 const { iconsFor } = require('./app-icons');
 
@@ -70,6 +71,7 @@ async function physical(p, file=false) {
 // estimated size. Incomplete, changing or excessively large trees are locked.
 async function snapshot(root, sample) {
   let files=0, size=0, visited=0, binary=false;
+  let reader;
   const hash=createHash('sha256');
   async function walk(p,depth) {
     if (++visited>50000 || depth>48) throw Error('limit');
@@ -78,7 +80,14 @@ async function snapshot(root, sample) {
     // Renaming an intact folder changes its path and its own ctime.
     hash.update(JSON.stringify([path.relative(root,p),s.dev,s.ino,s.size,depth?s.ctimeMs:0,s.mtimeMs]));
     if (s.isDirectory()) {
-      for (const name of (await fs.readdir(p)).sort()) await walk(path.join(p,name),depth+1);
+      const rows=await reader?.request('leftovers',{path:p});
+      if(rows===false) throw Error('protected');
+      const names=Array.isArray(rows)?rows:await fs.readdir(p);
+      if(names.length+visited>50000) throw Error('limit');
+      for (const name of names.sort()) {
+        if(!name || name==='.' || name==='..' || /[\\/:]/.test(name)) throw Error('invalid entry');
+        await walk(path.join(p,name),depth+1);
+      }
     } else if (s.isFile()) {
       if (sample && sample.length<512 && p.length<260) sample.push(p);
       files++;
@@ -87,7 +96,8 @@ async function snapshot(root, sample) {
     } else throw Error('unknown');
   }
   await physical(root);
-  await walk(root,0);
+  reader=native.worker();
+  try{await walk(root,0);}finally{reader?.close();}
   return { files,size,binary,stamp:hash.digest('hex') };
 }
 
@@ -144,7 +154,8 @@ function createApps(io) {
   let batch=new Map();
   const now=io.now || Date.now;
   async function list() {
-    const rows=await io.read();
+    const [rows,paths]=await Promise.all([io.read(),io.processes?.().catch(()=>null)]);
+    const live=Array.isArray(paths)?paths.filter(p=>typeof p==='string' && path.isAbsolute(p)).map(norm):[];
     missing.clear();
     // Keep reviewed entries in this session so refreshing after an external
     // uninstall does not lose the name needed for a follow-up scan.
@@ -156,7 +167,9 @@ function createApps(io) {
     for (const raw of rows.filter(visible)) {
       const id=randomUUID(), info=describe(raw,io);
       apps.set(id,{raw,info});
-      items.push({id,...info});
+      const running=!!info.dir && io.programs.some(dir=>inside(info.dir,dir) && !same(info.dir,dir))
+        && live.some(p=>p.startsWith(norm(info.dir)+path.sep));
+      items.push({id,...info,running});
     }
     items.sort((a,b)=>b.size-a.size || a.name.localeCompare(b.name));
     for (const app of recent) {

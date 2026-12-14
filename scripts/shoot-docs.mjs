@@ -109,7 +109,7 @@ const apps = [
   ['VLC media player','VideoLAN','3.0',0.23],
   ['Spotify','Spotify AB','1.2',0.12],
 ].map(([name,publisher,version,size],i)=>({
-  id:String(i),name,publisher,version,size:gb(size),scope:'user',force:true,method:'exe',
+  id:String(i),name,publisher,version,running:i===1||i===3,size:gb(size),scope:'user',force:true,method:'exe',
   dir:`C:\\Users\\Demo\\AppData\\Local\\Programs\\${name}`,
 }));
 // Only the icons of these named examples may enter the fixture. Never

@@ -71,6 +71,7 @@ module.exports = {
   'apps.moving': ['正在重新核對並移動資料…','Rechecking and moving folders…'],
   'apps.location': ['安裝位置','Install location'],
   'apps.scope': ['安裝範圍','Installed for'],
+  'apps.inUse': ['執行中','Running'],
   'apps.user': ['目前使用者','Current user'],
   'apps.machine': ['所有使用者','All users'],
   'apps.method': ['解除安裝方式','Uninstaller'],
