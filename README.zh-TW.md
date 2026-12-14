@@ -1,16 +1,16 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-[English](README.md) · **繁體中文**　|　**本分支 3.7.0** · Windows x64
+[English](README.md) · **繁體中文**　|　**3.7.0 正式版** · Windows x64
 
 找出 Windows 磁碟空間花在哪裡，從同一個視窗檢閱 Docker 與 WSL、開發環境、Windows 暫存檔和 AI 工具資料。也可以解除安裝應用程式，檢查殘留檔案。
 
-**[下載最新正式版及核對 SHA-256](https://github.com/h63016401/DiskWarden/releases/latest)** · [清理疑難排解](#掃描後無法清理時) · [安裝與更新](#安裝與更新) · [解除安裝與殘留掃描](#解除安裝與殘留掃描) · [AI 空間管理](#ai-空間管理) · [成長警示](#歷史與監控) · [空間分析](#空間分析)
+**[下載 Windows 安裝檔](https://github.com/h63016401/DiskWarden/releases/download/v3.7.0/DiskWarden-Setup-3.7.0.exe)** · [版本說明與 SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.7.0) · [清理疑難排解](#掃描後無法清理時) · [安裝與更新](#安裝與更新) · [解除安裝與殘留掃描](#解除安裝與殘留掃描) · [AI 空間管理](#ai-空間管理) · [成長警示](#歷史與監控) · [空間分析](#空間分析)
 
 ![3.x 總覽。左側是導覽列，右側依序顯示可回收空間、近 30 天趨勢與四類空間來源](docs/img/overview.png)
 
 上圖的 AI 資料共佔 **61.6 GiB**，其中只有 **3.74 GiB** 是可清理的工具快取。色帶顯示各類「預估可回收」的占比。下方表格另列「佔用空間」，方便判斷哪些資料需要回到原工具管理。本文截圖均使用 3.x 介面與範例資料。
 
-本頁記錄這個分支的功能，公開版本以 GitHub Releases 的 Latest 標記為準。維護者可從 [GitHub Issues](https://github.com/h63016401/DiskWarden/issues) 讀取使用者已公開送出的回報。
+3.3.1 可直接升級至 3.7.0。Windows 安裝檔已包含 Rust 輔助程式，無須另裝 Rust。維護者可從 [GitHub Issues](https://github.com/h63016401/DiskWarden/issues) 讀取使用者已公開送出的回報。
 
 ## 第一次使用
 
@@ -92,7 +92,7 @@ Rust 根據實際檔案識別碼統計各模型版本的共用權重，同一份
 | 已安裝較舊的 2.x 或 3.x | 開啟「設定 → 立即檢查」，收到正式版提示後按「更新並重新啟動」。 |
 | 已安裝最新正式版 | 後續只提示更新的正式版。預設在啟動後及每天查詢 GitHub，可在「設定 → 檢查更新」關閉。 |
 
-![從 3.6.0 升級至 3.7.0 的示例。視窗上方顯示開啟發版頁及更新並重新啟動](docs/img/update.png)
+![從 3.3.1 升級至 3.7.0 的示例。視窗上方顯示開啟發版頁及更新並重新啟動](docs/img/update.png)
 
 按下更新後才會下載。程式會核對版本、檔名、大小、SHA-512 和 GitHub 公布的 SHA-256，等待目前的掃描與清理完成，再執行安裝並重啟。若驗證失敗，可按「重試更新」。若只有「開啟發版頁」，請從該頁下載安裝檔。
 

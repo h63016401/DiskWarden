@@ -13,7 +13,8 @@ import diagnostic from '../src/main/diagnostic.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
-const previous=fs.readdirSync(path.join(root,'.github/scripts/notes'))
+// The 3.3.2–3.6.0 notes describe internal milestones shipped together in 3.7.0.
+const previous=version==='3.7.0'?'3.3.1':fs.readdirSync(path.join(root,'.github/scripts/notes'))
   .filter(f=>/^v\d+\.\d+\.\d+\.md$/.test(f)).map(f=>f.slice(1,-3))
   .filter(v=>v.localeCompare(version,'en',{numeric:true})<0).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))[0];
 const G = 2 ** 30;
@@ -250,6 +251,13 @@ async function capture(language, theme, subdir) {
     fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(png, 'base64'));
     console.log(language, theme, name);
   };
+  const updateShot=()=>shot('update', `selectView('overview'); paintUpdate({current:'${previous}',latest:'${version}',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
+  if(process.argv.includes('--update-only')){
+    await resize(780);
+    await updateShot();
+    win.destroy();
+    return;
+  }
   await shot('overview', "selectView('overview')", '#sources [data-source="ai"]');
   if (theme==='dark' && !process.argv.includes('--analyze')) {
     await shot('search', `$('searchOpen').click(); $('findInput').value='Docker'; $('findInput').dispatchEvent(new Event('input'))`, '#find-0');
@@ -310,7 +318,7 @@ async function capture(language, theme, subdir) {
     await shot('cloudfolders', "document.querySelector('.cloud-list').open=true;document.querySelector('.cloud-list').scrollIntoView({block:'center'})",'.cloud-list[open]');
     await shot('history', "document.querySelector('.growth-panel').scrollIntoView()", '#growthList .above');
     await resize(780);
-    await shot('update', `selectView('overview'); paintUpdate({current:'${previous}',latest:'${version}',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
+    await updateShot();
   }
   win.destroy();
 }
@@ -322,6 +330,6 @@ app.whenReady().then(async () => {
     await capture('zh-TW', 'dark', '');
     await capture('en', 'dark', 'en');
   }
-  await capture('zh-TW', 'light', 'light');
+  if(!process.argv.includes('--update-only')) await capture('zh-TW', 'light', 'light');
   app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

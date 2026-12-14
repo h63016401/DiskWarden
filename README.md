@@ -1,16 +1,16 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**Branch version 3.7.0** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
-**[Download the latest stable release and check SHA-256](https://github.com/h63016401/DiskWarden/releases/latest)** · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.7.0/DiskWarden-Setup-3.7.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.7.0) · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
 ![The 3.x overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
 In this example, AI tools use **61.6 GiB**. Only **3.74 GiB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 3.x interface with sample data.
 
-This guide covers the branch version. See the Latest tag on GitHub Releases for the public version. Maintainers can review submitted public reports in [GitHub Issues](https://github.com/h63016401/DiskWarden/issues).
+Upgrade directly from 3.3.1 to 3.7.0. The Windows installer includes the Rust helper. Maintainers can review submitted public reports in [GitHub Issues](https://github.com/h63016401/DiskWarden/issues).
 
 ## First scan
 
@@ -92,7 +92,7 @@ A full scan now queries the system volume, WSL, hibernation and Recycle Bin in o
 | Older 2.x or 3.x installation | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
 | Latest stable installed | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-![An upgrade from 3.6.0 to 3.7.0. The banner offers View release and Update & restart](docs/img/en/update.png)
+![An upgrade from 3.3.1 to 3.7.0. The banner offers View release and Update & restart](docs/img/en/update.png)
 
 The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
