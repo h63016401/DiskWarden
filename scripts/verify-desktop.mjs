@@ -209,6 +209,39 @@ try {
       check('Completed trend is a continuous line',await ev(`getComputedStyle($('historyChart').querySelector('.spark')).strokeDasharray==='none'`));
     }
   }
+  await nav('windows');
+  await ev(`(()=>{
+    window.demoPrior=state.scan;
+    const entries=[{id:'test.partial',partial:true},{id:'test.mock',fileReview:true}];
+    applyScan({...state.scan,items:entries.map(i=>({...i,nameKey:'item.win.temp.user',detailKey:'item.win.temp.user.d',
+      group:'windows',risk:'safe',size:65536}))});
+    state.selected.add('test.partial');
+    applyScan({...state.scan});
+    $('btnSelSafe').click();
+    return true;
+  })()`);
+  check('Partial row offers measurement and stays out of bulk selection',await ev(`!document.querySelector('[data-measure]').disabled &&
+    !state.selected.has('test.partial') && state.selected.has('test.mock') && !$('btnClean').disabled`));
+  await click('[data-id="test.partial"]');
+  check('An estimate does not show a misleading error banner',await ev(`$('banner').hidden && !state.selected.has('test.partial')`));
+  await click('#btnClean');
+  await until(`!$('confirm').hidden`);
+  check('Review describes file-level protection',await ev(`$('cBody').textContent.includes(t('repair.scoped'))`));
+  await click('#cYes');
+  await until(`!$('pClose').hidden && !$('pReport').hidden`);
+  check('Blocked test profile offers review and reporting without cleanup',await ev(`$('pTitle').innerText===t('repair.none') && !$('pRetry').hidden`));
+  await click('#pReport');
+  await until(`$('issueDialog').open && $('issueText').textContent.includes('cleanup')`);
+  check('Issue preview excludes raw IDs and user locations',await ev(`!$('issueText').textContent.includes('test.mock') &&
+    !$('issueText').textContent.includes('Users') && $('issueText').textContent.includes('protected')`));
+  await click('#issueClose');
+  await click('#pClose');
+  await ev(`state.selected.clear();applyScan(window.demoPrior);delete window.demoPrior;true`);
+  await nav('settings');
+  await click('#reportProblem');
+  await until(`$('issueDialog').open`);
+  check('Latest diagnostic can be reviewed from settings',await ev(`$('issueText').textContent.includes('cleanup')`));
+  await click('#issueClose');
   await nav('history');
   await until(`$('growthList').querySelector('[data-growth]')?.innerText.includes('Cursor')`);
   check('Growth uses the observed tool and threshold',await ev(`$('growthList').innerText.includes('12.0 MiB') && $('growthAlert').hidden`));

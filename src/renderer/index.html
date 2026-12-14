@@ -415,11 +415,25 @@
       </div>
 
       <div class="setfoot">
+        <button class="btn ghost small" id="reportProblem" data-i18n="issue.report"></button>
         <button class="btn ghost small" id="btnLogs" data-i18n="btn.openData"></button>
       </div>
     </section>
   </main>
 </div>
+
+<dialog class="home-modal" id="issueDialog" aria-labelledby="issueHeading">
+  <div class="section-heading"><h2 id="issueHeading" data-i18n="issue.title"></h2>
+    <button id="issueClose" data-i18n="home.close"></button></div>
+  <p data-i18n="issue.hint"></p>
+  <h3 id="issueType"></h3>
+  <pre id="issueText" tabindex="0"></pre>
+  <p data-i18n="issue.public"></p>
+  <footer><span id="issueStatus" role="status"></span>
+    <button id="issueCopy" class="btn ghost small" data-i18n="issue.copy"></button>
+    <button id="issueOpen" class="btn small" data-i18n="issue.open"></button>
+  </footer>
+</dialog>
 
 <dialog id="scanDialog" class="panel" aria-labelledby="scanTitle">
   <div class="job-title"><img src="../../assets/icon.svg" alt="">DiskWarden</div>
@@ -453,7 +467,10 @@
       <span class="p-live-time mono" id="pLiveTime"></span>
     </div>
     <pre class="p-log" id="pLog"></pre>
-    <div class="p-acts"><button class="btn" id="pClose" hidden data-i18n="btn.done"></button></div>
+    <div class="p-acts">
+      <button class="btn ghost small" id="pReport" hidden data-i18n="issue.report"></button>
+      <button class="btn ghost small" id="pRetry" hidden data-i18n="repair.retry"></button>
+      <button class="btn" id="pClose" hidden data-i18n="btn.done"></button></div>
   </div>
 </div>
 
@@ -522,6 +539,7 @@
 <script src="ai.js"></script>
 <script src="sunburst.js"></script>
 <script src="analyze.js"></script>
+<script src="problem.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

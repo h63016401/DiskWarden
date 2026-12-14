@@ -156,3 +156,16 @@
 #driveRows input{width:18px;height:18px;accent-color:var(--accent)}
 #anLive.paused .spinner,#anLive.paused .bar-indet::before{animation-play-state:paused}
 #anPane-changes .an-row-sub{white-space:normal;overflow-wrap:anywhere}
+
+.row.incomplete-row{cursor:default}
+.incomplete-row .r-det,.incomplete-row .r-size{color:var(--warn-text)}
+.incomplete-row .chk{border-style:dashed;opacity:.55}
+.incomplete-row .chk-l{cursor:default}
+#banner .link{text-decoration:underline;color:inherit}
+#issueDialog{max-width:570px}
+#issueDialog p{color:var(--dim);font-size:14px;line-height:1.6;margin:12px 0}
+#issueDialog h3{font-size:14px;margin-top:18px}
+#issueText{max-height:36vh;overflow:auto;background:var(--s2);color:var(--ink);border-radius:9px;padding:14px;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45;margin-top:10px}
+#issueDialog footer,.p-acts{flex-wrap:wrap;align-items:center}
+#issueStatus{margin-right:auto;color:var(--dim);font-size:13px}
+#pReport{margin-right:auto}

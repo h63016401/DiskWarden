@@ -169,11 +169,11 @@ async function readCleans() {
   }
 }
 
-async function recordClean({ source, freed, items, pending=0, deltas=[], failed=0, skipped=0 }) {
+async function recordClean({ source, freed, items, pending=0, deltas=[], failed=0, skipped=0, skippedFiles=0 }) {
   if (!(Number(freed) > 0) && !(Number(items) > 0)) return;
   const all = await readCleans();
   all.push({ schema:2, at:Date.now(),source,freed:Number(freed)||0,items:Number(items)||0,
-    pending,deltas,failed,skipped });
+    pending,deltas,failed,skipped,skippedFiles });
   await fsp.mkdir(USER_DIR, { recursive: true });
   await fsp.writeFile(CLEANS_FILE, JSON.stringify(all.slice(-2000)), 'utf8');
 }
@@ -542,19 +542,39 @@ ipcMain.handle('restart-risk', async () => {
   }
 });
 
-async function validateReview(ids,proof,compact){
-  if (busy || TEST_PROFILE || !lastScan || !Array.isArray(ids)) return null;
+// Expanding one incomplete target keeps the original expiry time. Changing
+// the revision invalidates any confirmation that is still on screen.
+registerFileAction('scan:detail',async(_e,id,proof)=>{
+  if(busy || activeWrites>1) return {reason:'busy'};
   const prior=lastScan;
-  const picked=filterScan(prior).items.filter(i=>ids.includes(i.id) && (i.group==='vhdx')===compact);
-  if (!review.consistent(prior,{items:picked},ids,proof,settings.dockerRetention)) return null;
-  const current=filterScan({items:await review.recheck(scanner,picked)});
-  if(busy || lastScan!==prior || !review.consistent(prior,current,ids,proof,settings.dockerRetention)) return null;
-  return picked;
+  const invalid=review.invalidReason(prior,[id],proof,settings.dockerRetention);
+  if(invalid) return {reason:invalid};
+  const item=filterScan(prior).items.find(i=>i.id===id && i.partial);
+  if(!item) return {reason:'scope'};
+  const fresh=await review.measureDeep(scanner,id);
+  if(busy || prior!==lastScan) return {reason:'replaced'};
+  if(!fresh) return {reason:'unavailable'};
+  if(fresh.partial) return {reason:'limit'};
+  const scan=filterScan({...prior,items:prior.items.map(i=>i===item?fresh:i),revision:(prior.revision||0)+1});
+  if(!scan.items.includes(fresh)) return {reason:'protected'};
+  lastScan=scan;
+  refreshTray();
+  return {scan};
+});
+
+async function validateReview(ids,proof,compact){
+  if(TEST_PROFILE) return {stale:true,reason:'protected'};
+  if(busy || activeWrites>1) return {stale:true,reason:'busy'};
+  const previous=lastScan;
+  return review.validate({previous,ids,proof,compact,retention:settings.dockerRetention,scanner,filter:filterScan,
+    reason:()=>busy?'busy':lastScan!==previous?'replaced':
+      ids.includes('docker.buildcache') && proof.retention!==settings.dockerRetention?'policy':null});
 }
 
 registerFileAction('clean', async (_e, ids,proof) => {
-  const chosen=await validateReview(ids,proof,false);
-  if (!chosen) return {stale:true};
+  const validation=await validateReview(ids,proof,false);
+  if(validation.stale) return validation;
+  const {chosen,skipped}=validation;
   const unprivileged = chosen.filter((i) => !i.needsAdmin && !i.id.startsWith('vhdx:'));
   const elevated = chosen.filter((i) => i.needsAdmin && !i.id.startsWith('vhdx:'));
 
@@ -594,19 +614,21 @@ registerFileAction('clean', async (_e, ids,proof) => {
   const freed = batch.freed + elevatedFreed;
   const deltas=await review.changes(before);
   const results=[...batch.results,...elevatedResults];
-  await recordClean({source:'manual',freed,items:chosen.length,deltas,failed:results.filter(x=>!x.ok).length,
-    skipped:results.reduce((n,x)=>n+(x.noteVars?.skipped||0),0)}).catch(()=>{});
-  const after = await doScan({ force: true });
+  await recordClean({source:'manual',freed,items:chosen.filter(i=>!results.some(r=>r.id===i.id&&r.skippedOnly)).length,deltas,
+    failed:results.filter(x=>!x.ok).length,skipped:skipped.length+results.filter(x=>x.skippedOnly).length,
+    skippedFiles:results.reduce((n,x)=>n+(x.noteVars?.skipped||0),0)}).catch(()=>{});
+  const after = await doScan({ force: true }).catch(()=>null);
   return {
     freed,
-    results,deltas,
+    results,deltas,skipped,refreshFailed:!after,
     scan: after,
   };
 });
 
 registerFileAction('compact', async (_e,ids,proof) => {
-  const chosen=await validateReview(ids,proof,true);
-  if(!chosen) return {stale:true};
+  const validation=await validateReview(ids,proof,true);
+  if(validation.stale) return validation;
+  const {chosen}=validation;
   const paths=chosen.map(i=>i.path);
   const before=await review.volumes(paths);
   if (!paths.length) return { ok: false, errorKey: 'compact.noTargets' };
@@ -741,6 +763,16 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   };
 });
 ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
+
+const diagnostic=require('./diagnostic');
+ipcMain.handle('diagnostic',async(event,action,info)=>{
+  if(event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame) return null;
+  const issue=diagnostic.draft(info,app.getVersion(),activeLang());
+  if(action==='preview') return issue.text;
+  if(action!=='open' || TEST_PROFILE) return false;
+  await shell.openExternal(issue.url);
+  return true;
+});
 // The renderer keeps its own copy so it can repaint on a language switch
 // without a round-trip per string.
 ipcMain.handle('i18n:catalogues', () => CATALOGUES);

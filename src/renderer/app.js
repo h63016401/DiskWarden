@@ -90,9 +90,9 @@ function renderCards() {
   const vhdxFile = vhdx.reduce((a, b) => a + (b.fileSize || 0), 0);
   const vhdxSlack = vhdx.reduce((a, b) => a + b.size, 0);
   const dockerSum = s.items.filter((i) => i.group === 'docker').reduce((a, b) => a + b.size, 0);
-  const winSum = s.items.filter((i) => i.group === 'windows').reduce((a, b) => a + b.size, 0);
+  const winSum = overviewData.amounts(s.items.filter(i=>i.group==='windows')).host;
   const devItems = s.items.filter((i) => i.group === 'dev');
-  const devSum = devItems.reduce((a, b) => a + b.size, 0);
+  const devSum = overviewData.amounts(devItems).host;
 
   const cards = [];
   if (vhdxFile > 0 && ['overview','docker'].includes(state.view)) {
@@ -144,7 +144,8 @@ function renderList() {
       lastGroup = it.group;
       html += `<div class="group-h">${esc(t(GROUP_KEY[it.group] || it.group))}</div>`;
     }
-    const on = state.selected.has(it.id);
+    const on = !it.partial && state.selected.has(it.id);
+    const measure=it.partial?`<button class="btn ghost small row-btn" data-measure="${esc(it.id)}" ${state.busy?'disabled':''}>${esc(t('repair.deep'))}</button>`:'';
     const admin = it.needsAdmin ? `<span class="pill-admin">${esc(t('badge.admin'))}</span>` : '';
     // A virtual disk whose distro answered the used-space probe can also be
     // asked what is inside it. One that did not (stopped, not Docker's) cannot.
@@ -152,11 +153,11 @@ function renderList() {
       ? `<button class="btn small ghost row-btn" data-inside="${esc(it.id)}">${esc(t('vhdx.inside.btn'))}</button>`
       : '';
     html += `
-      <div class="row ${on ? 'sel' : ''}" data-id="${esc(it.id)}" role="checkbox" tabindex="0" aria-checked="${on}">
+      <div class="row ${on?'sel':''} ${it.partial?'incomplete-row':''}" data-id="${esc(it.id)}" ${it.partial?'role="group"':'role="checkbox" tabindex="0" aria-checked="'+on+'"'}>
         <span class="chk-l"><span class="chk ${on ? 'on' : ''}"></span></span>
-        <div><div class="r-name">${esc(itemName(it))}${admin}</div>
-             <div class="r-det">${esc(itemDetail(it))}${it.id==='docker.buildcache'?' · '+esc(t('devtools.'+state.settings.dockerRetention)):''}${inside}</div></div>
-        <div class="r-size mono ta-r">${it.group==='docker'?esc(t('review.max',{size:bytes(it.size)})):bytes(it.size)}</div>
+        <div><div class="r-name">${esc(itemName(it))}${admin}${measure}</div>
+             <div class="r-det">${esc(it.partial?t('repair.hint'):itemDetail(it))}${it.id==='docker.buildcache'?' · '+esc(t('devtools.'+state.settings.dockerRetention)):''}${inside}</div></div>
+        <div class="r-size mono ta-r">${it.partial?'≥ ':''}${it.group==='docker'?esc(t('review.max',{size:bytes(it.size)})):bytes(it.size)}</div>
         <div class="ta-c"><span class="tag ${it.risk}">${esc(t(RISK_KEY[it.risk] || it.risk))}</span></div>
       </div>`;
   }
@@ -222,8 +223,9 @@ function amountLabel(items) {
 }
 
 function syncSelectionUi() {
+  for(const button of $('list').querySelectorAll('[data-measure]')) button.disabled=state.busy;
   const items = visibleItems();
-  const chosen = items.filter((i) => state.selected.has(i.id));
+  const chosen = items.filter((i) => !i.partial && state.selected.has(i.id));
   const selectable=items.filter(i=>!i.partial && i.group!=='vhdx');
   const checked=chosen.length>0 && selectable.length>0 && selectable.every(i=>state.selected.has(i.id));
 
@@ -296,6 +298,8 @@ document.addEventListener('click', e => {
 });
 
 $('list').addEventListener('click', (e) => {
+  const measure=e.target.closest('[data-measure]');
+  if(measure && !state.busy) return measureItem(measure);
   const inside = e.target.closest('[data-inside]');
   if (inside) {
     e.stopPropagation();
@@ -309,7 +313,7 @@ $('list').addEventListener('click', (e) => {
   if (state.selected.has(id)) state.selected.delete(id);
   else {
     const it=visibleItems().find(i=>i.id===id);
-    if(it.partial) return showBanner(t('review.partial'));
+    if(it.partial) return row.querySelector('[data-measure]')?.focus();
     if(visibleItems().some(i=>state.selected.has(i.id) && (i.group==='vhdx')!==(it.group==='vhdx'))) state.selected.clear();
     state.selected.add(id);
   }
@@ -366,7 +370,7 @@ async function doScan() {
     return !!res?.items;
   } catch (e) {
     // A scan that throws used to leave an empty screen with no explanation.
-    showBanner(t('err.scanFailed', { msg: e.message || e }));
+    showBanner(t('err.scanFailed', { msg: e.message || e }),'error',{operation:'scan',reason:'scan'});
   } finally {
     state.busy = false;
     $('btnRescan').textContent = t('btn.rescan');
@@ -375,10 +379,11 @@ async function doScan() {
   }
 }
 
-function showBanner(msg, tone = 'error') {
+function showBanner(msg, tone = 'error', problem=null) {
   const el = $('banner');
   if (!el) return;
   el.textContent = msg;
+  if(problem) issues.attach(el,problem);
   // The banner started as an error-only surface; analysis reuses it to report
   // successful deletions, which should not be painted as a failure.
   el.classList.toggle('ok', tone === 'ok');
@@ -395,7 +400,7 @@ function applyScan(res) {
   state.scan = res;
   desktop.paintTrend();
   // Keep selections that still exist; new findings start UNCHECKED by design.
-  const ids = new Set(res.items.map((i) => i.id));
+  const ids = new Set(res.items.filter(i=>!i.partial).map((i) => i.id));
   for (const id of [...state.selected]) if (!ids.has(id)) state.selected.delete(id);
   renderAll();
 }
@@ -419,6 +424,40 @@ function confirmDialog({ title, bodyHtml, yesLabel, danger = true }) {
   });
 }
 
+function scanProof(){
+  return {when:state.scan.when,revision:state.scan.revision||0,retention:state.settings.dockerRetention};
+}
+
+async function measureItem(button){
+  const id=button.dataset.measure;
+  const item=state.scan?.items.find(i=>i.id===id && i.partial);
+  if(!item || state.busy) return;
+  state.busy=true;
+  hideBanner();
+  syncSelectionUi();
+  button.disabled=true;
+  button.textContent=t('repair.wait');
+  $('btnRescan').disabled=true;
+  try{
+    const result=await window.dw.detailScan(id,scanProof());
+    if(result.scan){
+      applyScan(result.scan);
+      showBanner(t('repair.measured',{name:itemName(item)}),'ok');
+    }else{
+      showBanner(itemName(item)+' · '+t('repair.'+result.reason),'warn',
+        {operation:'measure',reason:result.reason,ids:[id]});
+    }
+  }catch{
+    showBanner(t('repair.unavailable'),'error',{operation:'measure',reason:'failed',ids:[id]});
+  }finally{
+    state.busy=false;
+    $('btnRescan').disabled=aiView.running();
+    renderList();
+    const row=$('list').querySelector('[data-id="'+CSS.escape(id)+'"]');
+    (row?.querySelector('[data-measure]')||row)?.focus({preventScroll:true});
+  }
+}
+
 async function startClean() {
   if (state.busy) return;
   const chosen = visibleItems().filter((i) => state.selected.has(i.id));
@@ -427,7 +466,7 @@ async function startClean() {
   const vhdx = chosen.filter((i) => i.id.startsWith('vhdx:'));
   const dangerous = chosen.filter((i) => i.risk === 'danger');
   const needsAdmin = chosen.filter((i) => i.needsAdmin);
-  const proof={when:state.scan.when,retention:state.settings.dockerRetention};
+  const proof=scanProof();
   const cache=chosen.some(i=>i.id==='docker.buildcache');
   const mixed=vhdx.length>0 && chosen.length>vhdx.length;
   if (mixed || chosen.some(i=>i.partial)){
@@ -435,6 +474,7 @@ async function startClean() {
     return;
   }
   let warn = '';
+  if(chosen.some(i=>i.fileReview)) warn+=`<p>${esc(t('repair.scoped'))}</p>`;
   if (cache) warn+=`<div class="review-policy"><b>${esc(t('devtools.'+proof.retention))}</b><br>${esc(t('review.policy'))}</div>`;
   if (dangerous.length) {
     warn += `<div class="c-warn"><b>${esc(t('dlg.irreversible'))}</b><ul>${dangerous
@@ -468,22 +508,57 @@ async function startClean() {
   }
   state.busy = true;
   syncSelectionUi();
+  hideBanner();
   showProgress(t('dlg.cleaning'));
+  const selected=chosen.map(i=>i.id);
+  const operation=vhdx.length?'compact':'cleanup';
+  const info={operation,selected:selected.length,changed:0,locked:0,skippedItems:0,failed:0};
+  const retry=new Set();
+  function describeSkipped(rows){
+    for(const {id,reason} of rows||[]){
+      const item=chosen.find(c=>c.id===id);
+      if(!item) continue;
+      logLine(t('repair.skipped',{name:itemName(item),why:t('repair.'+reason)}));
+      retry.add(id);
+      info.skippedItems++;
+      info.reason??=reason;
+    }
+  }
+  function stopped(result){
+    $('pTitle').textContent=t('repair.none');
+    if(result.skipped?.length) describeSkipped(result.skipped);
+    else logLine(t('repair.'+result.reason));
+    issues.result({...info,reason:result.reason,ids:retry.size?[...retry]:selected},selected);
+  }
 
   try {
     const plain = chosen.filter((i) => !i.id.startsWith('vhdx:'));
     let freed=0,okCount=0,fail=0,skip=0,deltas=[];
     if (plain.length) {
       const r = await window.dw.clean(plain.map((i) => i.id),proof);
-      if(r.stale) throw Error(t('review.stale'));
+      if(r.stale) return stopped(r);
+      describeSkipped(r.skipped);
+      skip+=info.skippedItems;
+      if(r.refreshFailed) info.reason='refresh';
       deltas=r.deltas||[];
       freed += r.freed;
       for (const x of r.results) {
-        if (x.ok) okCount++; else fail++;
-        skip+=x.noteVars?.skipped||0;
+        if(x.skippedOnly) skip++;
+        else if(x.ok) okCount++; else fail++;
+        if(!x.ok || x.noteVars?.skipped){
+          if(x.id==='elevated') needsAdmin.forEach(c=>retry.add(c.id));
+          else retry.add(x.id);
+        }
         // Results carry ids and keys, so they render in the current language.
         const name = itemName(chosen.find((c) => c.id === x.id) || { nameKey: null, id: x.id });
         const note = x.noteKey ? t(x.noteKey, x.noteVars) : x.note || '';
+        if(x.noteVars?.skipped){
+          const {changed=0,locked=x.noteVars.skipped}=x.noteVars;
+          info.changed+=changed;
+          info.locked+=locked;
+          logLine(t('repair.keep',{name,changed,locked}));
+        }
+        if(x.skippedOnly) continue;
         logLine(
           x.ok
             ? `✓ ${t('log.freed', { name, size: bytes(x.freed) })}`
@@ -502,7 +577,7 @@ async function startClean() {
       $('pFill').style.width = '100%';
       $('pBar').classList.add('bar-indet');
       const r = await window.dw.compact(vhdx.map((i) => i.id),proof);
-      if(r.stale) throw Error(t('review.stale'));
+      if(r.stale) return stopped(r);
       deltas=r.deltas||[];
       $('pBar').classList.remove('bar-indet');
       if (r.ok) {
@@ -524,14 +599,25 @@ async function startClean() {
     }
 
     setProgress(1);
-    $('pTitle').textContent=t('review.result',{ok:okCount,skip,fail});
+    const skippedFiles=info.changed+info.locked;
+    $('pTitle').textContent=skippedFiles && !fail && !skip?
+      t('repair.summary',{n:okCount,files:skippedFiles}):t('review.result',{ok:okCount,skip,fail});
     logLine(t('review.processed',{size:bytes(freed)}));
     logLine(t('review.net')+' · '+(deltas.map(d=>d.drive+' '+desktop.signed(d.delta)).join(' / ')||t('home.partial')));
+    if(skippedFiles && (fail || skip)) logLine(t('repair.skipCount',{n:skippedFiles}));
+    if(info.reason==='refresh') logLine(t('repair.refresh'));
+    if(fail || skip || retry.size || info.reason){
+      if(operation==='compact' && fail) selected.forEach(id=>retry.add(id));
+      const ids=[...retry];
+      issues.result({...info,reason:info.reason||(fail?'failed':info.locked?'locked':'changed'),
+        failed:fail,skippedItems:skip,ids:ids.length?ids:selected},ids);
+    }
     state.selected.clear();
     loadCleanHistory();
   } catch (e) {
     logLine(`✗ ${t('log.error', { msg: e.message })}`);
     $('pTitle').textContent = t('dlg.incomplete');
+    issues.result({...info,reason:'unexpected',ids:selected},selected);
   } finally {
     state.busy = false;
     $('pClose').hidden = false;
@@ -543,6 +629,7 @@ async function startClean() {
     $('pBar').classList.remove('bar-indet');
     $('pFill').style.width = '100%';
     renderAll();
+    $('pClose').focus();
   }
 }
 
@@ -554,6 +641,8 @@ function showProgress(title) {
   $('pTitle').textContent = title;
   $('pLog').textContent = '';
   $('pClose').hidden = true;
+  $('pReport').hidden=true;
+  $('pRetry').hidden=true;
   $('overlay').hidden = false;
   setProgress(0);
   setLive('', null);
@@ -610,7 +699,10 @@ window.dw.onProgress((p) => {
 
   // Progress arrives as keys plus an item id so it reads in the current
   // language even if the user switches mid-run.
-  if (p.key) {
+  if(p.phase==='files'){
+    const item=state.scan?.items.find(i=>i.id===p.id);
+    if(item) setLive(t('repair.files',{name:itemName(item),n:p.n,total:p.count}),null);
+  } else if (p.key) {
     logLine(t(p.key, p.vars));
     setLive(t(p.key, p.vars), p.elapsed);
     // The UAC prompt is the only message that needs the user to DO something,
@@ -730,6 +822,7 @@ async function loadCleanHistory() {
         <span class="cleanlog-src">${esc(t(SOURCE_KEY[c.source] || 'hist.src.manual'))}${c.items ? ` · ${esc(t('hist.items', { n: c.items }))}` : ''}</span>
         <span class="cleanlog-size mono">${esc(c.pending?t('review.pending',{size:bytes(c.pending)}):bytes(c.freed))}</span>
         <small>${esc(c.schema!==2?t('review.old'):c.pending?t('review.trash'):t('review.result',{ok:Math.max(0,c.items-(c.failed||0)),skip:c.skipped||0,fail:c.failed||0}))}
+        ${c.skippedFiles?' · '+esc(t('repair.skipCount',{n:c.skippedFiles})):''}
         ${c.deltas?.length?' · '+esc(t('review.net'))+' '+c.deltas.map(d=>esc(d.drive)+' '+desktop.signed(d.delta)).join(' / '):''}</small>
       </div>`;
     })
@@ -867,6 +960,7 @@ $('setSched').addEventListener('change', async (e) => {
   // setLive is exposed so the UI verifier can assert what a finished run
   // leaves on screen, which is where the "looks hung after it finished" bug
   // lived.
+  issues.wire();
   window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog, setLive, lang: () => state.lang };
 
   desktop.wire();

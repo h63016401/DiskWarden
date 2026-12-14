@@ -9,6 +9,7 @@ import winApps from '../src/main/windows-apps.js';
 import appService from '../src/main/apps.js';
 import storage from '../src/main/storage-watch.js';
 import insights from '../src/main/insights.js';
+import diagnostic from '../src/main/diagnostic.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
@@ -144,6 +145,10 @@ function demo(data) {
   const noop = () => {};
   let onStage;
   window.dw = {
+    diagnostic:async(action)=>action==='preview'?data.issue:null,
+    clean:async()=>({results:[{id:'win.shadercache',ok:true,freed:3822520893},
+      {id:'browser.chrome',ok:true,freed:333447168,noteVars:{changed:3,locked:2,skipped:5}}],
+      freed:4155968061,deltas:[{drive:'C:',delta:4080218931}]}),
     onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: fn=>{window.sampleProgress=fn;},
     onDupProgress: noop, onAIProgress: noop, onScanStage: fn => { onStage = fn; return noop; },
     getCatalogues: async () => data.catalogues, getSettings: async () => data.settings,
@@ -200,6 +205,8 @@ async function capture(language, theme, subdir) {
   const failures = [];
   web.on('console-message', event => { if (event.level === 'error') failures.push(event.message); });
   const data = {
+    issue:diagnostic.draft({operation:'cleanup',reason:'locked',selected:2,ids:['browser.chrome'],changed:3,locked:2},version,language)
+      .text.replace(/Windows [0-9.]+ x64/,'Windows 10.0.26100 x64'),
     version, catalogues: i18n.CATALOGUES, settings: { languages: i18n.LANGUAGES, language, resolvedLang: language,
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
       dockerRetention:'week', notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
@@ -267,6 +274,15 @@ async function capture(language, theme, subdir) {
     await shot('projects',"DWAnalyze.switchTab('projects')", '#anProjects .an-row');
     await shot('developer',"selectView('dev'); $('checkSoftware').click()", '.software-row');
     await shot('windows', "selectView('windows')", '[data-id="win.update"]');
+    await shot('measure',`window.savedDemoScan=state.scan;
+      applyScan({...state.scan,items:[['win.shadercache',3.56],['win.temp.user',3.39],['browser.chrome',0.41],['win.werreports',0.21]]
+        .map(([id,sz])=>({id,size:Math.round(sz*2**30),group:'windows',nameKey:'item.'+id,detailKey:id==='browser.chrome'?'item.browser.d':'item.'+id+'.d',
+          fileReview:true,partial:id==='win.temp.user',risk:'safe'}))});
+      document.querySelector('[data-id="win.shadercache"]').click();
+      document.querySelector('[data-id="browser.chrome"]').click()`,'[data-measure]');
+    await shot('cleanup-result',"$('btnClean').click(); $('cYes').click()", '#pReport');
+    await shot('problem',"$('pReport').click()", '#issueDialog[open]');
+    await run("$('issueClose').click();$('pClose').click();applyScan(window.savedDemoScan);true");
     await shot('docker', "selectView('docker')", '[data-id="vhdx:demo"]');
     await shot('preview', `document.querySelector('[data-id="docker.buildcache"]').click(); $('btnClean').click()`, '#confirm');
     await run(`$('cNo').click(); document.querySelector('[data-id="docker.buildcache"]').click();true`);

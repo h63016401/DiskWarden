@@ -84,10 +84,11 @@ async function dirBytes(dir) {
 // directory is cleanable here if and only if it is measured there. Elevated
 // targets are left out on purpose — those go through runElevatedWindows().
 const { WIN_TARGETS } = require('./scanner');
+const scannedFiles=require('./scanned-files');
 const DIR_ACTIONS = Object.fromEntries(
   WIN_TARGETS
     .filter((t) => (t.dir || t.dirs) && !t.needsAdmin)
-    .map((t) => [t.id, { dirs: t.dirs || [t.dir], filter: t.filter || null }])
+    .map((t) => [t.id, { dirs: t.dirs || [t.dir], filter: t.filter || null, scoped:scannedFiles.supported(t) }])
 );
 
 /**
@@ -139,6 +140,7 @@ async function runItem(item, log, retention) {
   // ---- Windows directories ------------------------------------------------
   if (DIR_ACTIONS[id]) {
     const spec = DIR_ACTIONS[id];
+    if(spec.scoped) return scannedFiles.removeReviewed(item,spec.dirs.map(expand),spec.filter,log);
     let freed = 0;
     let removed = 0;
     let skipped = 0;
@@ -196,7 +198,7 @@ async function runBatch(items, onProgress, retention) {
     onProgress?.({ phase: 'item', id: it.id, done, total: items.length });
     let res;
     try {
-      res = await runItem(it, () => {}, retention);
+      res = await runItem(it, (n,count)=>onProgress?.({phase:'files',id:it.id,n,count,done:done+n/count,total:items.length}), retention);
     } catch (e) {
       res = { ok: false, freed: 0, noteKey: 'log.error', noteVars: { msg: e.message } };
     }

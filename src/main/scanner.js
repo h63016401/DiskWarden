@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const {createHash}=require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const scannedFiles=require('./scanned-files');
 const { run, psJson, docker, parseDockerSize, expand, bytes } = require('./util');
 
 // ----------------------------------------------------------------- docker ---
@@ -305,14 +306,14 @@ async function scanVhdx() {
 
 /** Sum a directory tree's size without following reparse points. Bounded so a
  *  pathological tree cannot stall the scan. */
-async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000 } = {}) {
+async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000, records } = {}) {
   let total = 0;
   let count = 0;
   let files = 0;
   const started = Date.now();
   const stamp=createHash("sha256");
   const stack = [dir];
-  while (stack.length) {
+  walk: while (stack.length) {
     if (count > maxEntries || Date.now() - started > timeBudgetMs) break;
     const cur = stack.pop();
     let entries;
@@ -323,15 +324,18 @@ async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000 } = {}) {
     }
     for (const e of entries) {
       count += 1;
-      if (count > maxEntries) break;
+      if (count > maxEntries || (count%256===0 && Date.now()-started>timeBudgetMs)) break walk;
       const full = path.join(cur, e.name);
       try {
         if (e.isSymbolicLink()) continue;
         if (e.isDirectory()) stack.push(full);
         else if (e.isFile()) {
-          const st = await fsp.lstat(full);
-          stamp.update(JSON.stringify([full,st.ino,st.size,st.mtimeMs,st.ctimeMs]));
-          total += st.size;
+          const st = await fsp.lstat(full,{bigint:true});
+          if(!st.isFile() || (records && (st.nlink!==1n || !st.ino))) continue;
+          const key=scannedFiles.fingerprint(st);
+          stamp.update(JSON.stringify([full,key]));
+          records?.push([full,key]);
+          total += Number(st.size);
           files += 1;
         }
       } catch {
@@ -432,7 +436,10 @@ async function scanWindows() {
 }
 
 /** Measure one target; null when it is absent, empty or unreadable. */
-async function measureTarget(t) {
+async function measureTarget(t,options={}) {
+  const records=scannedFiles.supported(t)?[]:null;
+  const budget={...options,records};
+  const finish=item=>scannedFiles.remember(item,records);
   try {
     if (t.special === 'recyclebin') {
       const j = await psJson(
@@ -488,14 +495,14 @@ async function measureTarget(t) {
       const present = [], stamps=[];
       for (const d of t.dirs.map(expand)) {
         if (!d || !fs.existsSync(d)) continue;
-        const r = await dirSize(d);
+        const r = await dirSize(d,budget);
         size += r.size;
         stamps.push(r.stamp);
         files += r.files;
         partial = partial || r.partial;
         present.push(d);
       }
-      return size > 0 ? { ...baseItem(t), size, path: present[0], paths: present, files, stamp:stamps.join(), partial } : null;
+      return size > 0 ? finish({ ...baseItem(t), size, path: present[0], paths: present, files, stamp:stamps.join(), partial }) : null;
     }
 
     const dir = expand(t.dir);
@@ -508,21 +515,25 @@ async function measureTarget(t) {
       for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
         if (!e.isFile() || !t.filter.test(e.name)) continue;
         try {
-          const stat=await fsp.lstat(path.join(dir,e.name));
-          signature.update(JSON.stringify([e.name,stat.ino,stat.mtimeMs,stat.ctimeMs,stat.size]));
-          size+=stat.size;
+          const full=path.join(dir,e.name);
+          const stat=await fsp.lstat(full,{bigint:true});
+          if(!stat.isFile() || stat.nlink!==1n || !stat.ino) continue;
+          const key=scannedFiles.fingerprint(stat);
+          signature.update(JSON.stringify([e.name,key]));
+          records?.push([full,key]);
+          size+=Number(stat.size);
           files += 1;
         } catch {
           /* locked */
         }
       }
-      return size > 0 ? { ...baseItem(t), size, path: dir, files, stamp:signature.digest("hex") } : null;
+      return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, stamp:signature.digest("hex") }) : null;
     }
 
-    const { size, files, partial, stamp } = await dirSize(dir);
+    const { size, files, partial, stamp } = await dirSize(dir,budget);
     // `partial` means the walk hit its budget, so the number is a floor.
     // The renderer appends the estimate note to the normal description.
-    return size > 0 ? { ...baseItem(t), size, path: dir, files, partial, stamp } : null;
+    return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, partial, stamp }) : null;
   } catch {
     return null; // a target we cannot read is simply not offered
   }

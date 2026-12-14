@@ -23,7 +23,9 @@ test('review proof expires on scope, file, age or retention changes',()=>{
   const compare=(changes={},retention='week',time=11)=>consistent(previous,{items:[{...previous.items[0],...changes}]},['a'],{when:10,retention:'week'},retention,time);
   assert.ok(compare());
   for(const changes of [{path:'b'},{partial:true},{stamp:'new'},{size:10},{needsAdmin:true}]) assert.ok(!compare(changes));
-  assert.ok(!compare({},'all'));
+  assert.ok(compare({},'all')); // Docker policy does not invalidate Windows caches.
+  const docker={when:10,items:[{id:'docker.buildcache',size:9}]};
+  assert.ok(!consistent(docker,docker,['docker.buildcache'],{when:10,retention:'week'},'all',11));
   assert.ok(!compare({},'week',1800011));
 });
 test('combined selections cannot remove the last verified local copy',async()=>{
