@@ -6,6 +6,8 @@ const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
+const review=require('./review');
+const {guardCopies}=require('./content-safety');
 const scanner = require('./scanner');
 const cleaner = require('./cleaner');
 const analyzer = require('./analyzer');
@@ -167,10 +169,11 @@ async function readCleans() {
   }
 }
 
-async function recordClean({ source, freed, items }) {
+async function recordClean({ source, freed, items, pending=0, deltas=[], failed=0, skipped=0 }) {
   if (!(Number(freed) > 0) && !(Number(items) > 0)) return;
   const all = await readCleans();
-  all.push({ at: Date.now(), source, freed: Number(freed) || 0, items: Number(items) || 0 });
+  all.push({ schema:2, at:Date.now(),source,freed:Number(freed)||0,items:Number(items)||0,
+    pending,deltas,failed,skipped });
   await fsp.mkdir(USER_DIR, { recursive: true });
   await fsp.writeFile(CLEANS_FILE, JSON.stringify(all.slice(-2000)), 'utf8');
 }
@@ -549,8 +552,8 @@ function filterScan(scan) {
     const dirs=target.dirs || (target.dir?[target.dir]:[]);
     return !dirs.some(p=>protectedPath(expand(p),true));
   });
-  const reclaimable=items.reduce((n,i)=>n+i.size,0);
-  const safe=items.reduce((n,i)=>n+(i.risk==='safe'?i.size:0),0);
+  const reclaimable=overview.amounts(items).host;
+  const safe=overview.amounts(items.filter(i=>i.risk==='safe')).host;
   return {...scan,items,totals:{reclaimable,safe}};
 }
 ipcMain.handle('scan', async () => doScan());
@@ -563,10 +566,19 @@ ipcMain.handle('restart-risk', async () => {
   }
 });
 
-registerFileAction('clean', async (_e, ids) => {
-  if (!lastScan) await doScan();
-  const chosen = filterScan(lastScan).items.filter((i) => ids.includes(i.id));
+async function validateReview(ids,proof,compact){
+  if (busy || TEST_PROFILE || !lastScan || !Array.isArray(ids)) return null;
+  const prior=lastScan;
+  const picked=filterScan(prior).items.filter(i=>ids.includes(i.id) && (i.group==='vhdx')===compact);
+  if (!review.consistent(prior,{items:picked},ids,proof,settings.dockerRetention)) return null;
+  const current=filterScan({items:await review.recheck(scanner,picked)});
+  if(busy || lastScan!==prior || !review.consistent(prior,current,ids,proof,settings.dockerRetention)) return null;
+  return picked;
+}
 
+registerFileAction('clean', async (_e, ids,proof) => {
+  const chosen=await validateReview(ids,proof,false);
+  if (!chosen) return {stale:true};
   const unprivileged = chosen.filter((i) => !i.needsAdmin && !i.id.startsWith('vhdx:'));
   const elevated = chosen.filter((i) => i.needsAdmin && !i.id.startsWith('vhdx:'));
 
@@ -576,10 +588,11 @@ registerFileAction('clean', async (_e, ids) => {
   // mid-prune and push a nonsense total into the UI.
   busy = true;
   let batch;
+  const before=await review.volumes(chosen.flatMap(i=>i.paths||[i.path].filter(Boolean)));
   const elevatedResults = [];
   let elevatedFreed = 0;
   try {
-    batch = await cleaner.runBatch(unprivileged, send,settings.dockerRetention);
+    batch = await cleaner.runBatch(unprivileged, send,proof.retention);
 
     if (elevated.length) {
       send({ phase: 'log', key: 'clean.uacPrompt' });
@@ -603,20 +616,23 @@ registerFileAction('clean', async (_e, ids) => {
   }
 
   const freed = batch.freed + elevatedFreed;
-  await recordClean({ source: 'manual', freed, items: chosen.length }).catch(() => {});
+  const deltas=await review.changes(before);
+  const results=[...batch.results,...elevatedResults];
+  await recordClean({source:'manual',freed,items:chosen.length,deltas,failed:results.filter(x=>!x.ok).length,
+    skipped:results.reduce((n,x)=>n+(x.noteVars?.skipped||0),0)}).catch(()=>{});
   const after = await doScan({ force: true });
   return {
     freed,
-    results: [...batch.results, ...elevatedResults],
+    results,deltas,
     scan: after,
   };
 });
 
-registerFileAction('compact', async (_e, ids) => {
-  if (!lastScan) await doScan();
-  const paths = lastScan.items
-    .filter((i) => ids.includes(i.id) && i.id.startsWith('vhdx:') && i.path)
-    .map((i) => i.path);
+registerFileAction('compact', async (_e,ids,proof) => {
+  const chosen=await validateReview(ids,proof,true);
+  if(!chosen) return {stale:true};
+  const paths=chosen.map(i=>i.path);
+  const before=await review.volumes(paths);
   if (!paths.length) return { ok: false, errorKey: 'compact.noTargets' };
 
   const send = (p) => win?.webContents.send('progress', p);
@@ -688,7 +704,8 @@ registerFileAction('compact', async (_e, ids) => {
   if (!r.ok) return { ok: false, errorKey: r.errorKey || 'clean.uacCancelled' };
 
   const freed = r.results.reduce((a, b) => a + (Number(b.saved) || 0), 0);
-  await recordClean({ source: 'compact', freed, items: r.results.length }).catch(() => {});
+  const deltas=await review.changes(before);
+  await recordClean({source:'compact',freed,items:r.results.length,deltas,failed:r.results.filter(x=>x.error).length}).catch(()=>{});
   send({ phase: 'log', key: 'compact.done', vars: { size: bytes(freed) } });
 
   // Give the engine and restart policies time before re-measuring. Count it
@@ -713,7 +730,7 @@ registerFileAction('compact', async (_e, ids) => {
   } finally {
     clearInterval(rescanTick);
   }
-  return { ok: true, freed, results: r.results, scan: after };
+  return { ok: true, freed, deltas, results: r.results, scan: after };
 });
 
 ipcMain.handle('settings:get', () => ({
@@ -819,14 +836,19 @@ registerFileAction('report:save',async event=>{
 });
 
 // The clean log, summarised for the settings page.
+ipcMain.handle('history:pending',async()=>{
+  if (TEST_PROFILE) return 0;
+  const item=await scanner.measureTarget(scanner.WIN_TARGETS.find(t=>t.id==='win.recyclebin'));
+  return item?.size||0;
+});
 ipcMain.handle('history:cleans', async () => {
   const all = await readCleans();
   const cutoff = Date.now() - 30 * 86400000;
   const recent = all.filter((c) => c.at >= cutoff);
   return {
-    total: all.reduce((a, b) => a + (b.freed || 0), 0),
+    total: all.reduce((a,b)=>a+overview.processed(b),0),
     runs: all.length,
-    freed30: recent.reduce((a, b) => a + (b.freed || 0), 0),
+    freed30: recent.reduce((a,b)=>a+overview.processed(b),0),
     runs30: recent.length,
     last: all.slice(-12).reverse(),
   };
@@ -990,6 +1012,8 @@ ipcMain.handle('analyze:duplicates', async () => {
       },
     });
     const protectedPath=protection();
+    if(!cancel.cancelled && lastAnalysis===analysis) analysis.duplicates=r.groups;
+    else return {ok:false,cancelled:true};
     for (const group of r.groups) {
       group.protected=group.paths.filter(p=>protectedPath(p));
       for (const p of group.paths.slice(1)) {
@@ -1006,12 +1030,16 @@ ipcMain.handle('analyze:duplicates', async () => {
 // these are the user's own documents, not caches we know are disposable.
 registerFileAction('analyze:trash', async (_e, paths) => {
   const done = [];
+  if (activeWrites>1 || analysisCancel || !Array.isArray(paths) || !lastAnalysis) return {ok:false,results:[],freed:0};
+  const analysis=lastAnalysis;
+  const blocked=await guardCopies(analysis.duplicates||[],paths);
+  const local=await require('./content-safety').readable(paths.filter(p=>analysis.removable.has(p)));
   const protectedPath=protection();
   let freed = 0;
   for (const p of Array.isArray(paths) ? paths : []) {
     try {
       const record=lastAnalysis?.removable.get(p);
-      if (!record || protectedPath(p)) throw Error('Protected or unlisted file');
+      if (analysis!==lastAnalysis || !local.has(p) || blocked.has(p) || !record || protectedPath(p)) throw Error('Protected or unlisted file');
       const st = await fsp.lstat(p);
       if (!st.isFile() || st.isSymbolicLink() || st.size!==record.size ||
           (record.mtime!=null && st.mtimeMs!==record.mtime) ||
@@ -1024,7 +1052,7 @@ registerFileAction('analyze:trash', async (_e, paths) => {
       done.push({ path: p, ok: false, note: e.message });
     }
   }
-  await recordClean({ source: 'analyze', freed, items: done.filter((d) => d.ok).length }).catch(() => {});
+  await recordClean({ source: 'analyze', pending:freed, freed:0, items: done.filter((d) => d.ok).length }).catch(() => {});
   return { ok: true, freed, results: done };
 });
 
@@ -1112,14 +1140,15 @@ if (process.argv.includes('--auto-clean')) {
       // `settings` is already populated at module load, so there is nothing
       // to await here.
       const scan = filterScan(await scanner.scanAll());
-      const safe = scan.items.filter((i) => i.risk === 'safe' && !i.needsAdmin);
+      const safe = scan.items.filter((i) => i.risk === 'safe' && !i.needsAdmin && !i.partial && i.group!=='vhdx');
       if (safe.length) {
         const r = await cleaner.runBatch(safe, () => {},settings.dockerRetention);
         summary = `freed ${bytes(r.freed)} from ${safe.length} item(s)`;
-        // Same shape the sampler writes ({free, at}), so the trend line picks
-        // an auto-clean up like any other sample.
-        await pushHistory({ free: scan.drive?.free ?? 0, autoClean: r.freed });
-        await recordClean({ source: 'auto', freed: r.freed, items: safe.length });
+        const drive=await scanner.scanDrive();
+        if (drive?.total) await pushHistory({letter:drive.letter,total:drive.total,free:drive.free});
+        const deltas=drive?.total && scan.drive?.total===drive.total && scan.drive.letter===drive.letter?
+          [{drive:drive.letter,delta:drive.free-scan.drive.free}]:[];
+        await recordClean({source:'auto',freed:r.freed,items:safe.length,deltas,failed:r.failed.length});
       }
     } catch (e) {
       summary = `failed: ${e.message}`;

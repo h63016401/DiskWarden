@@ -43,7 +43,7 @@ const desktop = (() => {
       const val=ready?bytes(value):'—';
       if (pct>0) bars+=`<span data-source="${id}" data-goto="${id}" style="--part:${pct}%;--series:${color}"></span>`;
       legend+=`<button ${style}><i class="dot"></i><span>${label}</span><b>${val}</b></button>`;
-      const desc=id==='docker' && scan && !scan.docker.available ? t('card.docker.off') : t('summary.'+id);
+      const desc=id==='docker' && scan ? !scan.docker.available?t('card.docker.off'):t('review.internal',{size:bytes(s.internal)}) : t('summary.'+id);
       rows+=`<button class="source-grid" ${style}>
         <span class="source-label"><i class="tile">${glyph(icons[id])}</i><span>${label}<small>${esc(desc)}</small></span></span>
         <span class="share"><span><i style="transform:scaleX(${pct/100})"></i></span>${pct>0&&pct<1?'&lt;1':Math.round(pct)}%</span>

@@ -126,6 +126,9 @@ try {
   await ev(`$('priority').value='ai';$('minimum').value='0';$('prefForm').requestSubmit()`);
   await until(`!$('homeOptions').open && $('adviceJump').textContent.includes('Cursor')`);
   check('Preference saved',await ev(`dw.getSettings().then(s=>s.homePriority==='ai')`));
+  await click('#allAdvice');
+  check('Suggestions dialog lists choices without selecting them',await ev("$('adviceList').open && $('adviceRows').children.length && state.selected.size===0"));
+  await ev("$('adviceList').close()");
   await click('#adviceJump');
   check('Advice opens review without selecting or deleting',await ev(`$('inspector').open && $('aiClean').disabled`));
   await click('#drawerClose');
@@ -208,11 +211,11 @@ try {
   }
   await nav('history');
   await until(`$('growthList').querySelector('[data-growth]')?.innerText.includes('Cursor')`);
-  check('Growth uses the observed tool and threshold',await ev(`$('growthList').innerText.includes('12.0 MB') && $('growthAlert').hidden`));
+  check('Growth uses the observed tool and threshold',await ev(`$('growthList').innerText.includes('12.0 MiB') && $('growthAlert').hidden`));
   await click('#growthLimit');
   check('Threshold shortcut opens the setting',await ev(`state.view==='settings' && document.activeElement.id==='setGrowth'`));
   await ev(`$('setGrowth').value='0.5';$('setGrowth').dispatchEvent(new Event('change'))`);
-  await until(`$('growthLimit').textContent.includes('512 MB')`);
+  await until(`$('growthLimit').textContent.includes('512 MiB')`);
   check('Growth setting is saved',await ev(`dw.getSettings().then(s=>s.notifyGrowthGB===0.5 && s.watchAI)`));
   await nav('history');
   await click('#growthList [data-growth]');

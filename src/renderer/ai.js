@@ -61,7 +61,7 @@ const aiView = (() => {
     const suggestions=tab==='suggestions';
     const count=data && Date.now()<data.expires ? tips.length : 0;
     const suffix=count?' · '+count:'';
-    $('openTips').textContent=t('ai.suggestions')+suffix;
+    $('openTips').textContent=t('review.ai')+suffix;
     $('aiTabs').querySelector('[data-ai-tab="suggestions"]').textContent=t('ai.suggestions')+suffix;
     $('aiSource').hidden=!filter;
     $('aiSource').querySelector('span').textContent=filter && filterAt>(data?.observedAt||0)

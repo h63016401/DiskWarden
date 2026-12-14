@@ -36,8 +36,8 @@ contextBridge.exposeInMainWorld('dw', {
     ipcRenderer.on('ai:progress', h);
     return () => ipcRenderer.removeListener('ai:progress', h);
   },
-  clean: (ids) => ipcRenderer.invoke('clean', ids),
-  compact: (ids) => ipcRenderer.invoke('compact', ids),
+  clean: (ids,review) => ipcRenderer.invoke('clean', ids,review),
+  compact: (ids,review) => ipcRenderer.invoke('compact', ids,review),
   restartRisk: () => ipcRenderer.invoke('restart-risk'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('dw', {
   softwareUpdates: id=>ipcRenderer.invoke('dev:updates',id),
   storageWatch: (action,index) => ipcRenderer.invoke('storage:watch',action,index),
   onFolders: (callback) => ipcRenderer.on('folders:changed',(_event,rows)=>callback(rows)),
+  pendingBin:()=>ipcRenderer.invoke('history:pending'),
   historySeries: () => ipcRenderer.invoke('history:series'),
   growth: () => ipcRenderer.invoke('growth:read'),
   onGrowth: cb => {

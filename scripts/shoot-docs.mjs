@@ -25,12 +25,12 @@ const item = (id, size, risk = 'safe', extra = {}) => ({
   nameKey: 'item.' + id, detailKey: 'item.' + id + '.d', ...extra,
 });
 const items = [
-  item('docker.buildcache', 8.2, 'safe', { detailVars: { n: 126, total: '12.6 GB' } }),
+  item('docker.buildcache', 8.2, 'safe', { detailVars: { n: 126, total: '12.6 GiB' } }),
   item('docker.image', 2.4, 'review', { nameKey: null, name: 'demo-api:build',
-    detailVars: { id: 'afc2d8ed4053', created: '2026-11-28', shared: '814 MB' } }),
+    detailVars: { id: 'afc2d8ed4053', created: '2026-11-28', shared: '814 MiB' } }),
   item('docker.volumes.orphan', 1.2, 'danger'), item('docker.containers.stopped', 0.33, 'review'),
   item('vhdx.dockerData', 13.4, 'safe', { id: 'vhdx:demo', needsAdmin: true,
-    detailKey: 'item.vhdx.d', detailVars: { file: '92.8 GB', used: '79.4 GB' },
+    detailKey: 'item.vhdx.d', detailVars: { file: '92.8 GiB', used: '79.4 GiB' },
     fileSize: gb(92.8), usedSize: gb(79.4), inside: true }),
   item('dev.npm', 5.6), item('dev.gradle', 3.8, 'review'), item('dev.pip', 2.7), item('dev.uv', 1.6),
   item('win.update', 3.2, 'safe', { needsAdmin: true }), item('win.temp.user', 2.3),
@@ -72,7 +72,7 @@ const folders=['Projects','Downloads'].map((dir,i)=>({path:'C:\\Demo\\'+dir,size
   delta:gb(i?-1.2:7.4),at:when,since:when-7*day}));
 const clouds=[{path:'C:\\Demo\\OneDrive',local:gb(24),pinned:gb(12),online:gb(60),size:gb(96)}];
 const last = ['compact', 'ai', 'manual', 'auto'].map((source, i) => ({
-  source, items: [1, 2, 5, 7][i], at: when - [2, 6, 16, 25][i] * day, freed: gb([27, 3, 30, 21][i]),
+  source, schema:2, items: [1, 2, 5, 7][i], at: when - [2, 6, 16, 25][i] * day, freed: gb([27, 3, 30, 21][i]),
 }));
 const history = { runs: 18, total: gb(248), runs30: last.length, freed30: gb(81), last };
 
@@ -161,6 +161,7 @@ function demo(data) {
     ]}),
     storageWatch: async action=>action==='cloud'?data.clouds:data.folders, onFolders:noop,
     growth: async () => data.growth, onGrowth: noop,
+    pendingBin:async()=>data.items.find(i=>i.id==='win.recyclebin').size,
     cleanHistory: async () => data.history, historySeries: async () => data.series,
     scan: async () => {
       if (onStage) { onStage('drive'); onStage('docker'); return new Promise(() => {}); }
@@ -224,7 +225,8 @@ async function capture(language, theme, subdir) {
     await shot('search', `$('searchOpen').click(); $('findInput').value='Docker'; $('findInput').dispatchEvent(new Event('input'))`, '#find-0');
     await shot('report', "$('finder').close(); $('reportOpen').click()", '#reportDialog[open]');
     await shot('preferences', "$('reportDialog').close(); $('preferencesOpen').click()", '#homeOptions[open]');
-    await run("$('homeOptions').close()");
+    await shot('advice', "$('homeOptions').close(); $('allAdvice').click()", '#adviceRows button');
+    await run("$('adviceList').close()");
   }
   await shot('settings', "selectView('settings')", '#setLang');
   await shot('analyze', `selectView('analyze'); DWAnalyze.runScan(${JSON.stringify(tree.path)})`, 'path.sun-seg');
@@ -237,6 +239,8 @@ async function capture(language, theme, subdir) {
     await shot('developer',"selectView('dev'); $('checkSoftware').click()", '.software-row');
     await shot('windows', "selectView('windows')", '[data-id="win.update"]');
     await shot('docker', "selectView('docker')", '[data-id="vhdx:demo"]');
+    await shot('preview', `document.querySelector('[data-id="docker.buildcache"]').click(); $('btnClean').click()`, '#confirm');
+    await run(`$('cNo').click(); document.querySelector('[data-id="docker.buildcache"]').click();true`);
     await shot('confirm', `document.querySelector('[data-id="vhdx:demo"]').click(); $('btnClean').click()`, '#confirm');
     await shot('ai', "$('cNo').click(); selectView('ai'); $('aiSelect').click()", '#aiRows input:checked');
     await shot('suggestions', "document.querySelector('[data-ai-tab=suggestions]').click()", '[data-suggestion]');

@@ -57,7 +57,7 @@ async function docker(args, opts = {}) {
 
 function bytes(n) {
   const v = Number(n) || 0;
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
   let i = 0;
   let x = Math.abs(v);
   while (x >= 1024 && i < units.length - 1) {

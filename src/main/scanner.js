@@ -9,6 +9,7 @@
 //   detail  one short line of context
 
 const fs = require('node:fs');
+const {createHash}=require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { run, psJson, docker, parseDockerSize, expand, bytes } = require('./util');
@@ -309,6 +310,7 @@ async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000 } = {}) {
   let count = 0;
   let files = 0;
   const started = Date.now();
+  const stamp=createHash("sha256");
   const stack = [dir];
   while (stack.length) {
     if (count > maxEntries || Date.now() - started > timeBudgetMs) break;
@@ -328,6 +330,7 @@ async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000 } = {}) {
         if (e.isDirectory()) stack.push(full);
         else if (e.isFile()) {
           const st = await fsp.lstat(full);
+          stamp.update(JSON.stringify([full,st.ino,st.size,st.mtimeMs,st.ctimeMs]));
           total += st.size;
           files += 1;
         }
@@ -336,7 +339,7 @@ async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000 } = {}) {
       }
     }
   }
-  return { size: total, files, partial: count > maxEntries || Date.now() - started > timeBudgetMs };
+  return { size: total, files, stamp:stamp.digest('hex'), partial: count > maxEntries || Date.now() - started > timeBudgetMs };
 }
 
 const WIN_TARGETS = [
@@ -482,40 +485,44 @@ async function measureTarget(t) {
       let size = 0;
       let files = 0;
       let partial = false;
-      const present = [];
+      const present = [], stamps=[];
       for (const d of t.dirs.map(expand)) {
         if (!d || !fs.existsSync(d)) continue;
         const r = await dirSize(d);
         size += r.size;
+        stamps.push(r.stamp);
         files += r.files;
         partial = partial || r.partial;
         present.push(d);
       }
-      return size > 0 ? { ...baseItem(t), size, path: present[0], paths: present, files, partial } : null;
+      return size > 0 ? { ...baseItem(t), size, path: present[0], paths: present, files, stamp:stamps.join(), partial } : null;
     }
 
     const dir = expand(t.dir);
     if (!dir || !fs.existsSync(dir)) return null;
 
     if (t.filter) {
+      const signature=createHash("sha256");
       let size = 0;
       let files = 0;
       for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
         if (!e.isFile() || !t.filter.test(e.name)) continue;
         try {
-          size += (await fsp.lstat(path.join(dir, e.name))).size;
+          const stat=await fsp.lstat(path.join(dir,e.name));
+          signature.update(JSON.stringify([e.name,stat.ino,stat.mtimeMs,stat.ctimeMs,stat.size]));
+          size+=stat.size;
           files += 1;
         } catch {
           /* locked */
         }
       }
-      return size > 0 ? { ...baseItem(t), size, path: dir, files } : null;
+      return size > 0 ? { ...baseItem(t), size, path: dir, files, stamp:signature.digest("hex") } : null;
     }
 
-    const { size, files, partial } = await dirSize(dir);
+    const { size, files, partial, stamp } = await dirSize(dir);
     // `partial` means the walk hit its budget, so the number is a floor.
     // The renderer appends the estimate note to the normal description.
-    return size > 0 ? { ...baseItem(t), size, path: dir, files, partial } : null;
+    return size > 0 ? { ...baseItem(t), size, path: dir, files, partial, stamp } : null;
   } catch {
     return null; // a target we cannot read is simply not offered
   }
@@ -577,6 +584,6 @@ async function scanAll(onStage=()=>{}) {
 }
 
 module.exports = {
-  scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside, cacheUsage,
+  measureTarget, scanAll, scanDrive, scanDocker, scanVhdx, scanWindows, vhdxInside, cacheUsage,
   containersWithoutRestartPolicy, dockerAvailable, WIN_TARGETS,
 };

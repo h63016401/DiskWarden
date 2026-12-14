@@ -71,7 +71,7 @@ module.exports = function registerAI({ settings, saveSettings, recordClean, wind
     const bytes=results.reduce((n,r)=>n+r.bytes,0);
     const delta=after===null || before===null ? null : after-before;
     // Free space is volume-wide. Concurrent writes can move it either way.
-    await recordClean({ source:'ai', items:removed, freed:Math.max(0,Math.min(bytes,delta ?? 0)) }).catch(()=>{});
+    await recordClean({ source:'ai', items:removed, freed:bytes, failed:results.filter(r=>!r.ok).length, deltas:delta===null?[]:[{drive:path.parse(roaming).root.slice(0,2),delta}] }).catch(()=>{});
     return { results, removed, bytes, delta, after };
   }));
   ipcMain.handle('ai:config', async (_,op,group,value) => {

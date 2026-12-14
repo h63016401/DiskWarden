@@ -6,6 +6,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const {readable}=require('./content-safety');
 const {createIndex}=require('./model-versions');
 const { run } = require('./util');
 
@@ -323,13 +324,14 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
     const { pairs,shared }=snapshot;
     const groups=[...shared];
     let skipped=0, count=0;
+    const available=await readable(pairs.flat().map(f=>f.path));
     for (const files of pairs) {
       const hashes=new Map();
       for (const f of files) {
         signal.throwIfAborted();
         notify({ count:++count, tool:'SHA-256' });
         try {
-          if (!await plainDirectory(path.dirname(f.path)) || fingerprint(await stat(f.path))!==f.stamp) throw Error('changed');
+          if (!available.has(f.path) || !await plainDirectory(path.dirname(f.path)) || fingerprint(await stat(f.path))!==f.stamp) throw Error('changed');
           const hash=crypto.createHash('sha256');
           for await (const chunk of fs.createReadStream(f.path,{signal,highWaterMark:1024*1024})) hash.update(chunk);
           if (fingerprint(await stat(f.path))!==f.stamp) throw Error('changed');

@@ -23,10 +23,13 @@ const homeView=(()=>{
   function advice(){
     const choice=choices[index];
     $('adviceJump').disabled=!choice;
+    $('allAdvice').textContent=t('review.all')+' · '+choices.length;
+    $('allAdvice').disabled=!choice;
+    $('adviceNext').setAttribute('aria-label',t('review.next',{n:index+1,total:choices.length}));
     $('adviceNext').hidden=choices.length<2;
     $('adviceNext').innerHTML=(index+1)+' / '+choices.length+desktop.glyph('chevron-right');
     $('adviceJump').innerHTML=choice?`<span>${esc(title(choice.group,choice.item))}</span>
-      <strong>${bytes(choice.size)}</strong><span>${esc(t('home.jumpto'))} ↗</span>`:esc(t('home.noAdvice'));
+      <strong>${esc(choice.group==='docker'?t('review.max',{size:bytes(choice.size)}):bytes(choice.size))}</strong><span>${esc(t('home.jumpto'))} ↗</span>`:esc(t('home.noAdvice'));
   }
   function find(){
     const input=$('findInput');
@@ -139,6 +142,15 @@ const homeView=(()=>{
         render(state.scan,aiView.data());
       } catch {showBanner(t('home.failed'));}
       $('homeOptions').close();
+    };
+    $('allAdvice').onclick=()=>{
+      const rows=choices.slice();
+      $('adviceRows').innerHTML=rows.map((c,i)=>`<button data-index="${i}"><span>${esc(title(c.group,c.item))}<small>${esc(t('nav.'+c.group))} · ${esc(c.group==='docker'?developerView.policyText():t('review.rebuild'))}</small></span><b>${bytes(c.size)}</b></button>`).join('');
+      $('adviceRows').onclick=e=>{
+        const b=e.target.closest('[data-index]');
+        if(b){$('adviceList').close();jump(rows[Number(b.dataset.index)]);}
+      };
+      $('adviceList').showModal();
     };
     $('adviceNext').onclick=()=>{
       if(!choices.length) return;

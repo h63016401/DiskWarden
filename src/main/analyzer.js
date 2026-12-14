@@ -13,6 +13,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const {readable}=require('./content-safety');
 
 // Directories that are never worth walking: reparse points into other volumes,
 // and system state that is either locked or meaningless to a size report.
@@ -426,7 +427,7 @@ async function findDuplicates(sizeGroups, opts = {}) {
 
   const hashPart = (file, bytesToRead) =>
     new Promise((resolve) => {
-      const h = crypto.createHash('sha1');
+      const h = crypto.createHash('sha256');
       const s = fs.createReadStream(file, { start: 0, end: bytesToRead - 1 });
       s.on('data', (d) => h.update(d));
       s.on('end', () => resolve(h.digest('hex')));
@@ -435,7 +436,7 @@ async function findDuplicates(sizeGroups, opts = {}) {
 
   const hashFull = (file) =>
     new Promise((resolve) => {
-      const h = crypto.createHash('sha1');
+      const h = crypto.createHash('sha256');
       const s = fs.createReadStream(file);
       s.on('data', (d) => h.update(d));
       s.on('end', () => resolve(h.digest('hex')));
@@ -452,13 +453,18 @@ async function findDuplicates(sizeGroups, opts = {}) {
   let done = 0;
 
   try {
+    const available=await readable(candidates.flatMap(([,paths])=>paths));
     for (const [size, paths] of candidates) {
       if (cancel.cancelled) break;
 
       // Stage 1: 64 KB head.
       const byHead = new Map();
+
       for (const p of paths) {
         if (cancel.cancelled) break;
+        if (!available.has(p)) continue;
+        const stat=await fsp.lstat(p).catch(()=>null);
+        if(!stat?.isFile() || stat.nlink!==1 || stat.isSymbolicLink()) continue;
         const h = await hashPart(p, Math.min(65536, size));
         if (!h) continue;
         const l = byHead.get(h);
@@ -484,9 +490,9 @@ async function findDuplicates(sizeGroups, opts = {}) {
           if (l) l.push(p);
           else byFull.set(h, [p]);
         }
-        for (const [, same] of byFull) {
+        for (const [hash, same] of byFull) {
           if (same.length > 1) {
-            groups.push({ size, paths: same, wasted: size * (same.length - 1) });
+            groups.push({ hash, size, paths: same, wasted: size * (same.length - 1) });
           }
         }
       }

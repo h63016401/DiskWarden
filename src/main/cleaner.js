@@ -161,10 +161,10 @@ async function runItem(item, log, retention) {
     const before = item.size || 0;
     const r = await run(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue'],
+      ['-NoProfile', '-NonInteractive', '-Command', '$ErrorActionPreference="Stop"; Clear-RecycleBin -Force -ErrorAction Stop'],
       { timeout: 300000 }
     );
-    return { ok: !r.failed, freed: before, noteKey: 'clean.recycleDone' };
+    return { ok: !r.failed, freed: r.failed?0:before, noteKey: 'clean.recycleDone' };
   }
 
   // ---- Elevated-only actions ---------------------------------------------

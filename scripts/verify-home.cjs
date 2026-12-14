@@ -30,13 +30,13 @@ test('personalized priorities preserve safety, age checks and minimum size',()=>
 test('reports use aggregate amounts with no file names or paths and a bounded time range',()=>{
   const now=Date.now();
   const data=report(scan,ai,[{at:now-108000000,total:500*MB,free:182*MB},{at:now,total:500*MB,free:200*MB}],
-    [{at:1,freed:50*MB},{at:now,freed:1,items:['privateName']}],now);
+    [{at:1,freed:50*MB},{at:now,schema:2,freed:1,items:['privateName']}],now);
   assert.equal(data.net,18*MB);
   assert.equal(data.freed,1);
   assert.equal(data.runs,1);
   assert.equal(data.rows[0].measured,170*MB);
   assert.equal(data.rows[3].value,120*MB);
-  assert.equal(data.estimate,398*MB);
+  assert.equal(data.estimate,259*MB);
   assert.doesNotMatch(JSON.stringify(data),/privateName|sensitive/);
   assert.doesNotMatch(content(data,k=>k,String,'en'),/NaN|undefined|privateName|sensitive/);
   assert.equal(sources(scan,null)[3].ready,false);

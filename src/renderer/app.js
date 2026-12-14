@@ -61,7 +61,7 @@ function applyStaticI18n() {
 
 function bytes(n) {
   const v = Number(n) || 0;
-  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
   let i = 0;
   let x = Math.abs(v);
   while (x >= 1024 && i < u.length - 1) { x /= 1024; i += 1; }
@@ -127,6 +127,7 @@ function renderCards() {
   box.innerHTML = cards.join('');
 }
 
+let lastRow;
 function renderList() {
   const list = $('list');
   const items = visibleItems().slice().sort((a, b) => {
@@ -154,8 +155,8 @@ function renderList() {
       <div class="row ${on ? 'sel' : ''}" data-id="${esc(it.id)}" role="checkbox" tabindex="0" aria-checked="${on}">
         <span class="chk-l"><span class="chk ${on ? 'on' : ''}"></span></span>
         <div><div class="r-name">${esc(itemName(it))}${admin}</div>
-             <div class="r-det">${esc(itemDetail(it))}${inside}</div></div>
-        <div class="r-size mono ta-r">${bytes(it.size)}</div>
+             <div class="r-det">${esc(itemDetail(it))}${it.id==='docker.buildcache'?' · '+esc(t('devtools.'+state.settings.dockerRetention)):''}${inside}</div></div>
+        <div class="r-size mono ta-r">${it.group==='docker'?esc(t('review.max',{size:bytes(it.size)})):bytes(it.size)}</div>
         <div class="ta-c"><span class="tag ${it.risk}">${esc(t(RISK_KEY[it.risk] || it.risk))}</span></div>
       </div>`;
   }
@@ -214,6 +215,12 @@ function esc(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+function amountLabel(items) {
+  const {host,internal,partial}=overviewData.amounts(items);
+  if(partial) return t('review.partial');
+  return [host?t('review.host',{size:bytes(host)}):'',internal?t('review.internal',{size:bytes(internal)}):''].filter(Boolean).join(' · ')||bytes(0);
+}
+
 function syncSelectionUi() {
   const items = visibleItems();
   const chosen = items.filter((i) => state.selected.has(i.id));
@@ -221,12 +228,12 @@ function syncSelectionUi() {
 
   $('btnClean').disabled = chosen.length === 0 || state.busy;
   $('btnClean').textContent = chosen.length
-    ? t('btn.cleanAmount', { size: bytes(total) })
+    ? t('btn.cleanAmount', { size: amountLabel(chosen) })
     : t('btn.clean');
 
   const bar = $('selbar');
   bar.hidden = items.length === 0;
-  $('selText').textContent = t('sel.count', { sel: chosen.length, total: items.length, size: bytes(total) });
+  $('selText').textContent = t('sel.count', { sel: chosen.length, total: items.length, size: amountLabel(chosen) });
 
   const all = $('chkAll');
   all.setAttribute('aria-checked',chosen.length && chosen.length<items.length ? 'mixed' : String(chosen.length>0));
@@ -297,8 +304,14 @@ $('list').addEventListener('click', (e) => {
   const row = e.target.closest('.row');
   if (!row || state.busy) return;
   const id = row.dataset.id;
+  lastRow=id;
   if (state.selected.has(id)) state.selected.delete(id);
-  else state.selected.add(id);
+  else {
+    const it=visibleItems().find(i=>i.id===id);
+    if(it.partial) return showBanner(t('review.partial'));
+    if(visibleItems().some(i=>state.selected.has(i.id) && (i.group==='vhdx')!==(it.group==='vhdx'))) state.selected.clear();
+    state.selected.add(id);
+  }
   renderList();
 });
 
@@ -312,8 +325,9 @@ $('list').addEventListener('keydown',e=>{
 
 $('chkAll').addEventListener('click', () => {
   if (state.busy) return;
-  const items = visibleItems();
+  const items = visibleItems().filter(i=>!i.partial && i.group!=='vhdx');
   const allOn = items.every((i) => state.selected.has(i.id));
+  state.selected.clear();
   for (const i of items) {
     if (allOn) state.selected.delete(i.id);
     else state.selected.add(i.id);
@@ -324,7 +338,7 @@ $('chkAll').addEventListener('click', () => {
 $('btnSelSafe').addEventListener('click', () => {
   if (state.busy) return;
   state.selected.clear();
-  for (const i of visibleItems()) if (i.risk === 'safe') state.selected.add(i.id);
+  for (const i of visibleItems()) if (i.risk === 'safe' && !i.partial && i.group!=='vhdx') state.selected.add(i.id);
   renderList();
 });
 
@@ -412,10 +426,15 @@ async function startClean() {
   const vhdx = chosen.filter((i) => i.id.startsWith('vhdx:'));
   const dangerous = chosen.filter((i) => i.risk === 'danger');
   const needsAdmin = chosen.filter((i) => i.needsAdmin);
-  const total = chosen.reduce((a, b) => a + b.size, 0);
-
+  const proof={when:state.scan.when,retention:state.settings.dockerRetention};
+  const cache=chosen.some(i=>i.id==='docker.buildcache');
+  const mixed=vhdx.length>0 && chosen.length>vhdx.length;
+  if (mixed || chosen.some(i=>i.partial)){
+    showBanner(t(mixed?'review.separate':'review.partial'));
+    return;
+  }
   let warn = '';
-  if (chosen.some(i=>i.id==='docker.buildcache')) warn+=`<div class="c-warn">${esc(developerView.policyText())}</div>`;
+  if (cache) warn+=`<div class="review-policy"><b>${esc(t('devtools.'+proof.retention))}</b><br>${esc(t('review.policy'))}</div>`;
   if (dangerous.length) {
     warn += `<div class="c-warn"><b>${esc(t('dlg.irreversible'))}</b><ul>${dangerous
       .map((d) => `<li>${esc(itemName(d))} — ${esc(itemDetail(d))}</li>`)
@@ -433,31 +452,34 @@ async function startClean() {
   }
 
   const ok = await confirmDialog({
-    title: t('dlg.confirmTitle', { size: bytes(total) }),
-    bodyHtml:
-      t('dlg.willProcess', { n: chosen.length }) +
-      `<ul>${chosen
-        .map((c) => `<li>${esc(itemName(c))} — <b>${bytes(c.size)}</b></li>`)
-        .join('')}</ul>` +
+    title: cache&&chosen.length===1?t('review.docker'):t('review.title',{n:chosen.length}),
+    bodyHtml:`<div class="review-rows">${chosen.map(c=>`<div><b>${esc(itemName(c))}</b><strong>${esc(t('review.max',{size:bytes(c.size)}))}</strong>
+      <small>${esc(c.path||itemDetail(c))}</small></div>`).join('')}</div>`+
+      (!vhdx.length?`<p>${esc(t('review.permanent'))} ${chosen.some(c=>c.group==='dev')?esc(t('review.rebuild')):''}</p>`:'')+
       (needsAdmin.length ? `<br>${esc(t('dlg.adminNote'))}` : '') +
       warn,
     yesLabel: t('btn.startClean'),
     danger: dangerous.length > 0 || vhdx.length > 0,
   });
-  if (!ok) return;
-
+  if (!ok) {
+    requestAnimationFrame(()=>($('list').querySelector('[data-id="'+CSS.escape(lastRow||chosen[0].id)+'"]')||$('btnClean')).focus());
+    return;
+  }
   state.busy = true;
   syncSelectionUi();
   showProgress(t('dlg.cleaning'));
 
   try {
     const plain = chosen.filter((i) => !i.id.startsWith('vhdx:'));
-    let freed = 0;
-
+    let freed=0,okCount=0,fail=0,skip=0,deltas=[];
     if (plain.length) {
-      const r = await window.dw.clean(plain.map((i) => i.id));
+      const r = await window.dw.clean(plain.map((i) => i.id),proof);
+      if(r.stale) throw Error(t('review.stale'));
+      deltas=r.deltas||[];
       freed += r.freed;
       for (const x of r.results) {
+        if (x.ok) okCount++; else fail++;
+        skip+=x.noteVars?.skipped||0;
         // Results carry ids and keys, so they render in the current language.
         const name = itemName(chosen.find((c) => c.id === x.id) || { nameKey: null, id: x.id });
         const note = x.noteKey ? t(x.noteKey, x.noteVars) : x.note || '';
@@ -478,11 +500,14 @@ async function startClean() {
       // to invent.
       $('pFill').style.width = '100%';
       $('pBar').classList.add('bar-indet');
-      const r = await window.dw.compact(vhdx.map((i) => i.id));
+      const r = await window.dw.compact(vhdx.map((i) => i.id),proof);
+      if(r.stale) throw Error(t('review.stale'));
+      deltas=r.deltas||[];
       $('pBar').classList.remove('bar-indet');
       if (r.ok) {
         freed += r.freed;
         for (const x of r.results) {
+          if (x.error) fail++; else okCount++;
           const saved = Number(x.saved) || 0;
           logLine(
             x.error
@@ -492,12 +517,15 @@ async function startClean() {
         }
         if (r.scan) applyScan(r.scan);
       } else {
+        fail+=vhdx.length;
         logLine(`✗ ${t('log.compactFail', { error: r.errorKey ? t(r.errorKey) : r.error })}`);
       }
     }
 
     setProgress(1);
-    $('pTitle').textContent = t('dlg.doneFreed', { size: bytes(freed) });
+    $('pTitle').textContent=t('review.result',{ok:okCount,skip,fail});
+    logLine(t('review.processed',{size:bytes(freed)}));
+    logLine(t('review.net')+' · '+(deltas.map(d=>d.drive+' '+desktop.signed(d.delta)).join(' / ')||t('home.partial')));
     state.selected.clear();
     loadCleanHistory();
   } catch (e) {
@@ -607,7 +635,7 @@ window.dw.onNavigate((p) => {
     desktop.expand(true);
     $('reviewList').scrollIntoView();
     state.selected.clear();
-    for (const i of state.scan?.items || []) if (i.risk === 'safe' && !i.needsAdmin) state.selected.add(i.id);
+    for (const i of state.scan?.items || []) if (i.risk === 'safe' && !i.needsAdmin && !i.partial && i.group!=='vhdx') state.selected.add(i.id);
     renderList();
   }
 });
@@ -665,7 +693,17 @@ const SOURCE_KEY = {
   analyze: 'hist.src.analyze', projects: 'hist.src.projects',
 };
 
+async function pendingSpace(){
+  const [bin,held]=await Promise.all([window.dw.pendingBin().catch(()=>null),window.dw.appRecovery().catch(()=>null)]);
+  const amount=held?.records?.filter(x=>x.status==='held').reduce((a,x)=>a+x.size,0);
+  const fmt=v=>v==null?'—':bytes(v);
+  $('pendingSpace').innerHTML=`<button data-goto="windows">${esc(t('review.bin',{size:fmt(bin)}))} ›</button>
+    <button id="heldSpace">${esc(t('review.held',{size:fmt(amount)}))} ›</button><small>${esc(t('review.explain'))}</small>`;
+  $('heldSpace').onclick=async()=>{await appsView.index();selectView('apps');document.querySelector('[data-app-tab="recovery"]').click();};
+  $('pendingSpace').hidden=false;
+}
 async function loadCleanHistory() {
+  if (state.view==='history') pendingSpace();
   let h;
   try {
     h = await window.dw.cleanHistory();
@@ -689,7 +727,9 @@ async function loadCleanHistory() {
       return `<div class="cleanlog-row">
         <span class="cleanlog-when">${esc(when)}</span>
         <span class="cleanlog-src">${esc(t(SOURCE_KEY[c.source] || 'hist.src.manual'))}${c.items ? ` · ${esc(t('hist.items', { n: c.items }))}` : ''}</span>
-        <span class="cleanlog-size mono">${bytes(c.freed)}</span>
+        <span class="cleanlog-size mono">${esc(c.pending?t('review.pending',{size:bytes(c.pending)}):bytes(c.freed))}</span>
+        <small>${esc(c.schema!==2?t('review.old'):c.pending?t('review.trash'):t('review.result',{ok:Math.max(0,c.items-(c.failed||0)),skip:c.skipped||0,fail:c.failed||0}))}
+        ${c.deltas?.length?' · '+esc(t('review.net'))+' '+c.deltas.map(d=>esc(d.drive)+' '+desktop.signed(d.delta)).join(' / '):''}</small>
       </div>`;
     })
     .join('');

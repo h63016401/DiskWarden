@@ -1,22 +1,33 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**3.0.0 stable** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.1.0 stable** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
-**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.0.0/DiskWarden-Setup-3.0.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.0.0) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.1.0/DiskWarden-Setup-3.1.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.1.0) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
-![The 3.0 overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
+![The 3.1 overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
-In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 3.0 interface with sample data.
+In this example, AI tools use **61.6 GiB**. Only **3.74 GiB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 3.1 interface with sample data.
 
 ## First scan
+
+### Review a cleanup
+
+- Overview and reports separate the Windows estimate from Docker's internal space. In the example Docker can reclaim up to 12.1 GiB internally. Only the 13.4 GiB compaction estimate contributes to host savings for this source.
+- Open **All suggestions**, go to an item and select it to review the scope, retention and rebuild cost. Confirm compaction separately. Rescan if measurements change or the scan is over 30 minutes old.
+- Activity separates processed bytes, Recycle Bin and quarantine balances, and the change in available space. Legacy estimates remain in the log. Forecasts skip older scheduled events without drive details.
+- Large files and duplicates share a safeguard. Before moving known duplicates, DiskWarden rechecks at least one independent, unselected copy. Content checks skip files that need downloading or have unknown availability.
+
+![Review Docker retention and the cleanup upper bound](docs/img/en/preview.png)
+
+[Browse all suggestions](docs/img/en/advice.png)
 
 ### Home, search and reports
 
 - **Overview** pairs estimated savings with the last 30 days of free space. Hover over the segmented bar or focus a source to compare its share. Reduce motion in Settings skips the count, chart and page transitions.
 - **Search** with `Ctrl+K` for a page, cleanup item, AI tool, model version or installed app. Use ↑ ↓ to choose, Enter to open and Esc to close. Opening a result only navigates to the item.
-- **Personalize suggestions** by preferred source and minimum item size (any, 100 MB or 1 GB). Only safe standard items without an administrator requirement and verified AI caches qualify. Review opens details without selecting anything.
+- **Personalize suggestions** by preferred source and minimum item size (any, 100 MiB or 1 GiB). Only safe standard items without an administrator requirement and verified AI caches qualify. Review opens details without selecting anything.
 - **Report** shows 30-day free space changes, cleanup totals, time to full and the storage breakdown. Export a standalone HTML copy without file names, paths or installed app lists.
 
 ![Search Docker across pages, cleanup items and installed applications](docs/img/en/search.png)
@@ -38,15 +49,15 @@ In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible 
 
 | Current version | What to do |
 | --- | --- |
-| New installation or 1.x | Download and run `DiskWarden-Setup-3.0.0.exe`. Upgrading from 1.x requires this one manual installation. |
-| Installed 2.0 through 2.6 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
-| Installed 3.0.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
+| New installation or 1.x | Download and run `DiskWarden-Setup-3.1.0.exe`. Upgrading from 1.x requires this one manual installation. |
+| Installed 2.0 through 3.0 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
+| Installed 3.1.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-![An upgrade from 2.6.0 to 3.0.0. The banner offers View release and Update & restart](docs/img/en/update.png)
+![An upgrade from 3.0.0 to 3.1.0. The banner offers View release and Update & restart](docs/img/en/update.png)
 
 The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
-> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-3.0.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
+> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-3.1.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
 
 ## Uninstall and leftovers
 
@@ -103,7 +114,7 @@ Open an Ollama or Hugging Face store under **Models** to compare tags or snapsho
 
 Select **Suggestions** in Overview or AI storage. Recommendations are ranked by **verified reclaimable bytes**. Only rebuildable Cursor and Windsurf caches that pass the file checks and one of these thresholds appear.
 
-- At least **100 MB** with no changes for **24 hours**.
+- At least **100 MiB** with no changes for **24 hours**.
 - At least **10 MB** with no changes for **7 days**.
 
 ![Two suggested caches showing estimated savings, days since modification and the impact of rebuilding](docs/img/en/suggestions.png)
@@ -149,7 +160,7 @@ Open **AI storage → AI scan scope** to add model stores, opt projects into Git
 
 ![Docker images, build cache, stopped containers, orphan volumes and a virtual disk with a What's inside button](docs/img/en/docker.png)
 
-**Build cache usage and reclaimable space are separate.** In the example, 12.6 GB is occupied and Docker reports 8.20 GB reclaimable. Only the latter counts toward Overview and selected cleanup estimates. Missing or zero estimates are excluded. Growth and size alerts still track total usage. Docker values in decimal GB and binary GiB are converted separately.
+**Build cache usage and reclaimable space are separate.** In the example, 12.6 GiB is occupied and Docker reports 8.20 GiB reclaimable. The latter is the internal upper bound. Missing or zero estimates are excluded. Growth and size alerts still track total usage. Docker values in decimal GB and binary GiB are converted separately.
 
 Removing images can leave free space inside a WSL2 disk while Windows still sees a large VHDX file. Review Docker items first, then consider compaction to return unused space to Windows.
 
@@ -193,14 +204,14 @@ Use **Track folder** for up to 8 local folders. Each scan records logical sizes.
 
 ![Activity with 24-hour growth alerts, cleanup totals, net free space change, the last 30 days and a list of recent cleanups](docs/img/en/history.png)
 
-**Storage growth** compares the first and most recent readings per source within the last 24 hours. The first scan establishes a baseline. You need two comparable readings. A bell appears on Overview when any source grows by **2 GB** by default. Click it for a ranked list and select a source to inspect it. In this example, Ollama grew by 8.40 GB. Check whether you need the newly downloaded models in Ollama.
+**Storage growth** compares the first and most recent readings per source within the last 24 hours. The first scan establishes a baseline. You need two comparable readings. A bell appears on Overview when any source grows by **2 GiB** by default. Click it for a ranked list and select a source to inspect it. In this example, Ollama grew by 8.40 GiB. Check whether you need the newly downloaded models in Ollama.
 
 - Coverage includes known AI tools and model stores, Docker build cache, Windows cleanup targets and developer caches. Growth includes protected data. Inspect the source for actual savings.
-- Click **Alert threshold** to set a value from 0.1 to 1,000 GB. With notifications enabled, a source can trigger one growth notification per 24 hours. Alerts from the same batch are grouped.
+- Click **Alert threshold** to set a value from 0.1 to 1,000 GiB. With notifications enabled, a source can trigger one growth notification per 24 hours. Alerts from the same batch are grouped.
 - **Monitor AI tools in the background** defaults to on. Readings are at least 30 minutes apart and respect exclusions. The background check skips projects, custom model folders and cleanup. Turn it off to use startup and manual scans only.
 - Local `growth.json` stores standard source identifiers, sizes and timestamps. Changing AI folder exclusions resets the AI baseline.
 
-In this example, cleanups reclaimed **81 GB** over 30 days and free space decreased by **59 GB**. The first number adds up cleanup records. The second compares the first and last samples, so it also reflects new files. The log shows up to 12 recent cleanups.
+In this example, cleanups processed **81 GiB** over 30 days and free space decreased by **59 GiB**. The first number adds up cleanup records. The second compares the first and last samples, so it also reflects new files. The log shows up to 12 recent cleanups.
 
 - Left-click the tray icon for capacity, rescanning, standard cleanup and AI cache review. Closing the window leaves the app in the tray. Right-click and choose **Quit DiskWarden** to exit.
 - Background scans run every 30 minutes by default. Adjust the interval and alert thresholds for free space and build cache in **Settings**.
@@ -223,7 +234,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-3.0.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
+The local build creates `dist/DiskWarden-Setup-3.1.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>

@@ -8,12 +8,14 @@ const local=p=>typeof p==='string' && /^[a-z]:\\[^\\]/i.test(p) && !/[?*]/.test(
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 
 function forecast(history, now=Date.now()) {
-  const last=history.at(-1);
+  const last=history.findLast(p=>p?.letter && valid(p.total) && p.total);
   const days=new Map();
   if (!last || !valid(last.free) || !valid(last.total) || !last.total || last.free>last.total ||
       !valid(last.at) || last.at<now-2*DAY || last.at>now) return null;
   for (const point of history.slice().reverse()) {
-    if (!point || point.letter!==last.letter || point.total!==last.total || point.at<now-30*DAY) break;
+    // Older weekly tasks recorded an event with no drive identity.
+    if (!point || !point.letter || !valid(point.total) || !point.total) continue;
+    if (point.letter!==last.letter || point.total!==last.total || point.at<now-30*DAY) break;
     if (!valid(point.at) || !valid(point.free) || point.free>point.total || point.at>last.at) continue;
     const day=Math.floor(point.at/DAY);
     if (!days.has(day)) days.set(day,point);

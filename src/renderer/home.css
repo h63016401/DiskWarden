@@ -92,3 +92,18 @@
   .sources .source-grid:not(.source-head){min-height:44px}
   .home-prediction{padding-bottom:6px}
 }
+
+#adviceRows button,.review-rows>div{display:grid;align-items:center;grid-template-columns:1fr auto;text-align:left;gap:4px 14px;width:100%;padding:12px;border-bottom:1px solid var(--line);font-size:14px}
+#adviceRows button:hover{background:var(--s2)}
+#adviceRows b,.review-rows strong{color:var(--teal)}
+#adviceRows small,.review-rows small{grid-column:1/-1;display:block;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+#adviceNext{min-width:48px;min-height:34px;justify-content:center}
+.review-policy,.review-pending{padding:12px 16px;background:var(--s2);border-radius:10px;margin:12px 0}
+.review-policy b,.review-pending button{color:var(--accent-lo)}
+.review-pending button{margin-right:20px;padding:4px 0;font-weight:600}
+.review-pending small,.cleanlog-row small{display:block;grid-column:1/-1;color:var(--dim);font-size:12px;line-height:1.6}
+.review-rows{max-height:32vh;overflow:auto;background:var(--s2);border-radius:10px;margin-bottom:12px}
+#list .row.jump-target:not(.sel){background:var(--s1);outline:2px solid var(--teal);outline-offset:-3px;box-shadow:none}
+#confirm .panel{max-height:90vh;overflow:auto}
+#list .r-size{white-space:normal}
+@media(max-width:1080px){.advice{font-size:12px}.advice>b{display:none}#allAdvice{font-size:12px}}

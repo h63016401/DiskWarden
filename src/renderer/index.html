@@ -98,6 +98,7 @@
           <i class="glyph" style="--icon:url('../../assets/ui/sparkles.svg')"></i>
           <b data-i18n="home.advice"></b>
           <button id="adviceJump"></button>
+          <button id="allAdvice" class="link"></button>
           <button id="adviceNext" data-i18n-title="home.next"></button>
           <button id="preferencesOpen"><i class="glyph" style="--icon:url('../../assets/ui/settings2.svg')"></i><span data-i18n="home.personal"></span></button>
         </div>
@@ -224,6 +225,7 @@
       <header class="head"><div><h1 data-i18n="nav.history"></h1><div class="head-s" data-i18n="summary.days"></div></div>
         <button class="btn ghost" data-goto="analyze" data-i18n="summary.explore"></button></header>
       <div id="historyStats" class="metrics surface"></div>
+      <div class="review-pending surface" id="pendingSpace" hidden></div>
       <div id="watchForecast" class="surface"></div>
       <section class="surface" id="watchBody"></section>
       <section class="surface growth-panel" aria-labelledby="growthTitle">
@@ -459,6 +461,10 @@
   <div id="findList" role="listbox"></div>
   <div id="findLabel" data-i18n="home.keys"></div>
 </dialog>
+<dialog class="home-modal" id="adviceList" aria-labelledby="adviceListTitle">
+  <div class="section-heading"><h2 id="adviceListTitle" data-i18n="review.all"></h2><button data-close data-i18n="home.close"></button></div>
+  <div id="adviceRows"></div>
+</dialog>
 <dialog id="homeOptions" class="home-modal" aria-labelledby="prefTitle">
   <form id="prefForm">
     <h2 id="prefTitle" data-i18n="home.personal"></h2>
@@ -468,7 +474,7 @@
       <option value="ai" data-i18n="nav.ai"></option><option value="dev" data-i18n="nav.dev"></option><option value="windows" data-i18n="nav.windows"></option><option value="docker" data-i18n="nav.docker"></option>
     </select></label>
     <label><span data-i18n="home.threshold"></span><select id="minimum">
-      <option value="0" data-i18n="home.any"></option><option value="100">100 MB</option><option value="1024">1 GB</option>
+      <option value="0" data-i18n="home.any"></option><option value="100">100 MiB</option><option value="1024">1 GiB</option>
     </select></label>
     <footer><button type="button" class="btn ghost" data-close data-i18n="devtools.cancel"></button>
     <button class="btn" type="submit" data-i18n="home.save"></button></footer>
