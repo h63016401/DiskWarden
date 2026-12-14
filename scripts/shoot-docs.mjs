@@ -205,7 +205,7 @@ async function capture(language, theme, subdir) {
   const failures = [];
   web.on('console-message', event => { if (event.level === 'error') failures.push(event.message); });
   const data = {
-    issue:diagnostic.draft({operation:'cleanup',reason:'locked',selected:2,ids:['browser.chrome'],changed:3,locked:2},version,language)
+    issue:diagnostic.draft({operation:'cleanup',reason:'locked',selected:2,ids:['browser.chrome'],changed:3,locked:2,events:[{event:'scan.start',age:25},{event:'scan.done',age:18},{event:'cleanup.confirm',age:3},{event:'cleanup.failed',reason:'locked',age:0}]},version,language)
       .text.replace(/Windows [0-9.]+ x64/,'Windows 10.0.26100 x64'),
     version, catalogues: i18n.CATALOGUES, settings: { languages: i18n.LANGUAGES, language, resolvedLang: language,
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,

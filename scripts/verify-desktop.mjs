@@ -233,7 +233,7 @@ try {
   await click('#pReport');
   await until(`$('issueDialog').open && $('issueText').textContent.includes('cleanup')`);
   check('Issue preview excludes raw IDs and user locations',await ev(`!$('issueText').textContent.includes('test.mock') &&
-    !$('issueText').textContent.includes('Users') && $('issueText').textContent.includes('protected')`));
+    !$('issueText').textContent.includes('Users') && $('issueText').textContent.includes('protected') && $('issueText').textContent.includes('cleanup.confirm') && $('issueText').textContent.includes('cleanup.failed')`));
   await click('#issueClose');
   await click('#pClose');
   await ev(`state.selected.clear();applyScan(window.demoPrior);delete window.demoPrior;true`);

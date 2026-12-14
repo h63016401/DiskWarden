@@ -3,7 +3,23 @@
 // exception, screenshot or stack. The main process allowlists all fields.
 const issues=(()=>{
   let recent,preview;
-  function remember(data){recent=data;}
+  const events=[];
+  function mark(event,reason,code){
+    events.push({event,reason,code,at:performance.now()});
+    if(events.length>8) events.shift();
+  }
+  function category(error){
+    const code=error?.code||String(error?.message||'').match(/\b(E[A-Z]+)\b/)?.[1];
+    return new Map([['EACCES','access'],['EPERM','access'],['EBUSY','busy'],['ENOENT','missing'],
+      ['ENOSPC','space'],['ETIMEDOUT','timeout'],['EIO','io']]).get(code)||'other';
+  }
+  function remember(data){
+    const {operation,reason,code}=data;
+    mark(operation+'.'+(operation==='measure'&&reason==='limit'?'limit':'failed'),reason,code);
+    const now=performance.now();
+    recent={...data,events:events.map(({at,...e})=>({...e,age:Math.round((now-at)/1000)}))};
+    return recent;
+  }
   async function open(data=recent){
     const info=data||{operation:'general',reason:'manual'};
     const text=await window.dw.diagnostic('preview',info).catch(()=>null);
@@ -15,21 +31,22 @@ const issues=(()=>{
     $('issueDialog').showModal();
   }
   function attach(el,data){
-    remember(data);
+    const report=remember(data);
     const action=document.createElement('button');
     action.className='link';
     action.textContent=t('issue.report');
-    action.onclick=()=>open(data);
+    action.onclick=()=>open(report);
     el.append(' · ',action);
   }
   function result(data,ids){
-    remember(data);
+    const report=remember(data);
     $('pReport').hidden=false;
-    $('pReport').onclick=()=>open(data);
+    $('pReport').onclick=()=>open(report);
     $('pRetry').hidden=!ids.length;
     $('pRetry').onclick=async()=>{
       if(state.busy) return;
       $('overlay').hidden=true;
+      mark('retry');
       state.selected.clear();
       renderList();
       if(!await doScan()) return;
@@ -59,5 +76,5 @@ const issues=(()=>{
     window.addEventListener('error',unexpected);
     window.addEventListener('unhandledrejection',unexpected);
   }
-  return {wire,attach,result};
+  return {wire,attach,result,mark,category};
 })();

@@ -360,6 +360,7 @@ $('btnLogs').addEventListener('click', () => window.dw.openLogFolder());
 // ------------------------------------------------------------------ actions --
 
 async function doScan() {
+  issues.mark('scan.start');
   state.busy = true;
   $('btnRescan').textContent = t('btn.rescanning');
   $('btnRescan').disabled = true;
@@ -367,10 +368,11 @@ async function doScan() {
     const res = await window.dw.scan();
     applyScan(res);
     hideBanner();
+    issues.mark(res?.items?'scan.done':'scan.failed');
     return !!res?.items;
   } catch (e) {
     // A scan that throws used to leave an empty screen with no explanation.
-    showBanner(t('err.scanFailed', { msg: e.message || e }),'error',{operation:'scan',reason:'scan'});
+    showBanner(t('err.scanFailed', { msg: e.message || e }),'error',{operation:'scan',reason:'scan',code:issues.category(e)});
   } finally {
     state.busy = false;
     $('btnRescan').textContent = t('btn.rescan');
@@ -439,8 +441,10 @@ async function measureItem(button){
   button.textContent=t('repair.wait');
   $('btnRescan').disabled=true;
   try{
+    issues.mark('measure.start');
     const result=await window.dw.detailScan(id,scanProof());
     if(result.scan){
+      issues.mark('measure.done');
       applyScan(result.scan);
       showBanner(t('repair.measured',{name:itemName(item)}),'ok');
     }else{
@@ -512,6 +516,7 @@ async function startClean() {
   showProgress(t('dlg.cleaning'));
   const selected=chosen.map(i=>i.id);
   const operation=vhdx.length?'compact':'cleanup';
+  issues.mark(operation+'.confirm');
   const info={operation,selected:selected.length,changed:0,locked:0,skippedItems:0,failed:0};
   const retry=new Set();
   function describeSkipped(rows){
@@ -611,13 +616,13 @@ async function startClean() {
       const ids=[...retry];
       issues.result({...info,reason:info.reason||(fail?'failed':info.locked?'locked':'changed'),
         failed:fail,skippedItems:skip,ids:ids.length?ids:selected},ids);
-    }
+    }else issues.mark(operation+'.done');
     state.selected.clear();
     loadCleanHistory();
   } catch (e) {
     logLine(`✗ ${t('log.error', { msg: e.message })}`);
     $('pTitle').textContent = t('dlg.incomplete');
-    issues.result({...info,reason:'unexpected',ids:selected},selected);
+    issues.result({...info,reason:'unexpected',code:issues.category(e),ids:selected},selected);
   } finally {
     state.busy = false;
     $('pClose').hidden = false;

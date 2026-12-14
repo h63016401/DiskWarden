@@ -413,7 +413,7 @@ module.exports = {
   'repair.again': ["請檢查最新項目後重新勾選。","Check the latest items before selecting again."],
   'issue.report': ["回報問題","Report a problem"],
   'issue.title': ["檢視問題回報","Review issue report"],
-  'issue.hint': ["程式已在本機整理診斷資料，不含路徑、檔名、帳號、截圖或原始日誌。","The local summary excludes paths, file names, accounts, screenshots and raw logs."],
+  'issue.hint': ["本機摘要包含最近 8 筆以內的操作紀錄，不含路徑、檔名、帳號、截圖或原始日誌。","This local summary includes up to 8 activity events. It excludes paths, file names, accounts, screenshots and raw logs."],
   'issue.public': ["開啟草稿會把下方內容帶到 GitHub。請先檢查並補充發生步驟，按下 GitHub 的送出按鈕後，回報將公開。","Opening a draft sends the details below to GitHub. Review them and add steps to reproduce. The issue becomes public when you submit it on GitHub."],
   'issue.copy': ["複製診斷資料","Copy details"],
   'issue.copied': ["已複製","Copied"],

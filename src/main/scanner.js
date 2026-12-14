@@ -12,8 +12,9 @@ const fs = require('node:fs');
 const {createHash}=require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const {probe}=require('./windows-probes');
 const scannedFiles=require('./scanned-files');
-const { run, psJson, docker, parseDockerSize, expand, bytes } = require('./util');
+const { run, docker, parseDockerSize, expand, bytes } = require('./util');
 
 // ----------------------------------------------------------------- docker ---
 
@@ -204,7 +205,7 @@ async function containersWithoutRestartPolicy() {
 
 /** Locate WSL/Docker VHDX files and measure the gap between the file on disk
  *  and the data actually inside it. That gap is what compaction reclaims. */
-async function scanVhdx() {
+async function scanVhdx(batch) {
   const targets = [];
   const localApp = process.env.LOCALAPPDATA || '';
 
@@ -224,13 +225,7 @@ async function scanVhdx() {
 
   // Registered distros come from the registry — far faster than walking
   // %LOCALAPPDATA%\Packages, and it catches custom install locations.
-  const distros = await psJson(
-    'Get-ChildItem "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss" |' +
-      ' ForEach-Object { $p = Get-ItemProperty $_.PSPath;' +
-      ' if ($p.BasePath -and $p.DistributionName) {' +
-      ' [pscustomobject]@{ name=$p.DistributionName; base=$p.BasePath } } } |' +
-      ' ConvertTo-Json -Compress -AsArray'
-  );
+  const distros = batch ? (await batch)?.distros : await probe('distros');
   for (const d of Array.isArray(distros) ? distros : []) {
     const base = String(d.base || '').replace(/^\\\\\?\\/, '');
     const p = path.join(base, 'ext4.vhdx');
@@ -426,12 +421,12 @@ async function pool(list, limit, fn) {
   return out;
 }
 
-async function scanWindows() {
+async function scanWindows(batch) {
   // Targets are independent, so measure several at once. Serially, the
   // developer caches alone (pip, uv, gradle: tens of thousands of small files
   // each) pushed the scan from ~5 s to ~14 s; readdir on an SSD parallelises
   // well, and a pool keeps a pathological directory from starving the rest.
-  const results = await pool(WIN_TARGETS, 6, measureTarget);
+  const results = await pool(WIN_TARGETS, 6, t=>measureTarget(t,{batch}));
   return results.filter(Boolean);
 }
 
@@ -442,12 +437,7 @@ async function measureTarget(t,options={}) {
   const finish=item=>scannedFiles.remember(item,records);
   try {
     if (t.special === 'recyclebin') {
-      const j = await psJson(
-        '$s=(New-Object -ComObject Shell.Application).NameSpace(10);' +
-          '$b=0;$c=0; if ($s) { foreach ($i in $s.Items()) { $b += $i.Size; $c++ } };' +
-          '[pscustomobject]@{size=$b;count=$c} | ConvertTo-Json -Compress',
-        { timeout: 45000 }
-      );
+      const j = options.batch ? (await options.batch)?.[t.special] : await probe(t.special);
       if (j && Number(j.size) > 0) {
         return {
           ...baseItem(t),
@@ -464,15 +454,7 @@ async function measureTarget(t,options={}) {
       // even though it plainly exists. Read the size from the registry-backed
       // power configuration instead: when hibernation is on, Windows sizes
       // the file as a fraction of physical RAM.
-      const j = await psJson(
-        '$on = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power"' +
-          ' -Name HibernateEnabled -EA SilentlyContinue).HibernateEnabled;' +
-          '$ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;' +
-          '$pct = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power"' +
-          ' -Name HiberFileSizePercent -EA SilentlyContinue).HiberFileSizePercent;' +
-          '[pscustomobject]@{on=[int]$on;ram=[int64]$ram;pct=[int]$pct} | ConvertTo-Json -Compress',
-        { timeout: 20000 }
-      );
+      const j = options.batch ? (await options.batch)?.[t.special] : await probe(t.special);
       if (j && Number(j.on) === 1 && Number(j.ram) > 0) {
         const pct = Number(j.pct) > 0 ? Number(j.pct) : 40; // Windows default
         return {
@@ -553,13 +535,9 @@ function baseItem(t) {
 
 // ------------------------------------------------------------------ drive ---
 
-async function scanDrive(driveLetter) {
+async function scanDrive(driveLetter,batch) {
   const letter = (driveLetter || (process.env.SystemDrive || 'C:')).replace(':', '');
-  const j = await psJson(
-    `$v=Get-Volume -DriveLetter ${letter};` +
-      '[pscustomobject]@{free=[int64]$v.SizeRemaining;total=[int64]$v.Size;label=$v.FileSystemLabel}' +
-      ' | ConvertTo-Json -Compress'
-  );
+  const j = batch ? (await batch)?.drive : await probe('drive',letter);
   if (!j) return null;
   return {
     letter: `${letter}:`,
@@ -575,11 +553,12 @@ async function scanAll(onStage=()=>{}) {
     onStage(stage);
     return result;
   };
+  const batch=probe();
   const [drive, dockerRes, vhdx, windows] = await Promise.all([
-    measure('drive',scanDrive),
+    measure('drive',()=>scanDrive(null,batch)),
     measure('docker',scanDocker),
-    measure('vhdx',scanVhdx),
-    measure('windows',scanWindows),
+    measure('vhdx',()=>scanVhdx(batch)),
+    measure('windows',()=>scanWindows(batch)),
   ]);
   const items = [...dockerRes.items, ...vhdx, ...windows].filter((i) => i.size > 0);
   return {

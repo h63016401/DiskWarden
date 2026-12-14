@@ -36,28 +36,22 @@ jobs:
         run: node node_modules/electron/install.js
       - name: Test release policy
         run: node --test .github/scripts/release.test.mjs
-      - run: npm run verify:compact
-      - run: npm run verify:sunburst
-      - run: npm run verify:catalogue
-      # An 8.3 alias in TEMP would look like a redirected directory to the AI path checks.
-      - run: npm run verify:ai
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-      - run: npm run verify:storage
-      - run: npm run verify:docker
-      - run: npm run verify:apps
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-      - run: npm run verify:updates
       - name: Build NSIS installer without publishing
         run: npm run dist
+      - name: Run all feature and desktop checks
+        run: npm run verify:all
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - name: Test the packaged desktop in an isolated profile
         run: npm run verify:dist
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      - name: Install, launch and uninstall on the disposable runner
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./.github/scripts/test-installer.ps1
       - name: Check installer and packaged sources, then calculate SHA-256
         run: node .github/scripts/package.mjs
       - name: Store installer, checksums and update metadata

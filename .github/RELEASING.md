@@ -14,11 +14,13 @@
 
 - 版本如 `2.0.0-beta.1` 會標記為預先發行版。`2.0.0` 這類正式版會成為 Latest。
 - 已發布的版本保留原始附件。同版本再次推送時仍會產出 Actions 建置檔。要換掉已發布的程式，請遞增版本。
-- 可在 `.github/scripts/notes/v<版本>.md` 寫中英文更新摘要和升級注意事項。發布時會附上安裝檔 SHA-256 和 GitHub 自動產生的變更紀錄。可參考 [3.3.1 正式版](scripts/notes/v3.3.1.md)。
+- 可在 `.github/scripts/notes/v<版本>.md` 寫中英文更新摘要和升級注意事項。發布時會附上安裝檔 SHA-256 和 GitHub 自動產生的變更紀錄。可參考 [3.3.2 正式版](scripts/notes/v3.3.2.md)。
 - 如有較新的 `main` 提交，舊建置會跳過發布。標籤指向其他提交或版本落後於最新正式版時，請先檢查版本與提交。不要移動已發布的標籤。
 - 建置工作只有讀取權限。只有來自 `main` 的發布工作會用內建 `GITHUB_TOKEN` 取得 `contents: write` 權限，無須存放個人權杖。CI 不會使用本機的手動發布腳本。
 
 ## 發布前驗證
+
+GitHub 託管的 Windows 工作會在打包後執行完整測試與打包版檢查，再用 `.github/scripts/test-installer.ps1` 將 NSIS 安裝至隨機測試目錄，核對檔案雜湊、等待已安裝的視窗可回應，最後只關閉該次啟動的程序並解除安裝。此步驟限制在拋棄式執行器，無須在個人電腦執行。
 
 圖示原稿為 `assets/icon.svg`，16 至 32 像素使用 `assets/icon-compact.svg`。執行 `npm run dist` 時會重新產生 ICO 和系統匣用圖。`npm run verify:dist` 會比對主程式和安裝檔內的圖示資源，缺少尺寸或包含舊圖示就會中止發布。
 
@@ -31,7 +33,7 @@
 Release 附有 `DiskWarden-Setup-<版本>.exe`、同名的 `.exe.sha256`、`.exe.blockmap` 和自動更新用的 `latest.yml`。在下載資料夾用 PowerShell 執行以下指令，將範例檔名換成實際版本。
 
 ```powershell
-$file = 'DiskWarden-Setup-3.3.1.exe'
+$file = 'DiskWarden-Setup-3.3.2.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```

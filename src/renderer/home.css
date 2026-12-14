@@ -165,7 +165,8 @@
 #issueDialog{max-width:570px}
 #issueDialog p{color:var(--dim);font-size:14px;line-height:1.6;margin:12px 0}
 #issueDialog h3{font-size:14px;margin-top:18px}
-#issueText{max-height:36vh;overflow:auto;background:var(--s2);color:var(--ink);border-radius:9px;padding:14px;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45;margin-top:10px}
+[data-theme="light"] #issueText{color-scheme:light}
+#issueText{color-scheme:dark;max-height:clamp(120px,calc(100vh - 374px),440px);overflow:auto;background:var(--s2);color:var(--ink);border-radius:9px;padding:14px;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45;margin-top:10px}
 #issueDialog footer,.p-acts{flex-wrap:wrap;align-items:center}
 #issueStatus{margin-right:auto;color:var(--dim);font-size:13px}
 #pReport{margin-right:auto}
