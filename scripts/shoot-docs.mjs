@@ -10,6 +10,10 @@ import appService from '../src/main/apps.js';
 import insights from '../src/main/insights.js';
 
 const root = path.resolve(import.meta.dirname, '..');
+const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
+const previous=fs.readdirSync(path.join(root,'.github/scripts/notes'))
+  .filter(f=>/^v\d+\.\d+\.\d+\.md$/.test(f)).map(f=>f.slice(1,-3))
+  .filter(v=>v.localeCompare(version,'en',{numeric:true})<0).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))[0];
 const G = 2 ** 30;
 const day = 86400000;
 const when = new Date(2026, 11, 13, 10, 24).getTime();
@@ -46,6 +50,11 @@ const ai = [
   id: String(i), tool, path: path.win32.join('C:\\Demo', tool, leaf), size: gb(size), kind, risk,
   group, modified: when - (i === 0 ? 14 : i + 1) * day, reclaimable: risk === 'safe' ? gb(size) : 0,
 }));
+Object.assign(ai[6],{versionCount:3,sharedBytes:gb(7.4),versions:[
+  {name:'registry.ollama.ai/library/atlas:14b',total:gb(19.6),common:gb(0)},
+  {name:'registry.ollama.ai/library/atlas:8b',total:gb(9.2),common:gb(7.4)},
+  {name:'registry.ollama.ai/library/atlas:latest',total:gb(8.1),common:gb(7.4)}
+],downloads:{files:2,size:gb(3.1)}});
 const increases = [
   ['Ollama', 'ai', 32.6, 8.4], ['docker.buildcache', 'docker', 12.6, 3.6],
   ['dev.npm', 'dev', 5.6, 1.5], ['win.temp.user', 'windows', 2.3, 0.46],
@@ -130,7 +139,7 @@ function demo(data) {
     onProgress: noop, onScanUpdate: noop, onNavigate: noop, onAnalyzeProgress: noop,
     onDupProgress: noop, onAIProgress: noop, onScanStage: fn => { onStage = fn; return noop; },
     getCatalogues: async () => data.catalogues, getSettings: async () => data.settings,
-    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: '2.3.0', phase: 'idle' }),
+    getSchedule: async () => ({ enabled: false }), updateStatus: async () => ({ current: data.version, phase: 'idle' }),
     installedApps: async () => ({ items:data.apps }),
     appIcons: async () => data.demoIcons,
     appOrphans: async () => ({items:[{...data.apps[0],removed:true,locations:3},
@@ -161,7 +170,7 @@ async function capture(language, theme, subdir) {
   const failures = [];
   web.on('console-message', event => { if (event.level === 'error') failures.push(event.message); });
   const data = {
-    catalogues: i18n.CATALOGUES, settings: { languages: i18n.LANGUAGES, language, resolvedLang: language,
+    version, catalogues: i18n.CATALOGUES, settings: { languages: i18n.LANGUAGES, language, resolvedLang: language,
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
       notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
     suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
@@ -182,7 +191,7 @@ async function capture(language, theme, subdir) {
   const shot = async (name, expr, selector) => {
     if (process.argv.includes('--analyze') && !['analyze','treemap','duplicates'].includes(name)) return;
     await run(expr);
-    await wait(950);
+    await wait(330);
     await run(`Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
       .map(a => a.finished.catch(() => {}))).then(() => true)`);
     if (failures.length) throw Error(failures.join('\n'));
@@ -208,6 +217,10 @@ async function capture(language, theme, subdir) {
     await shot('confirm', `document.querySelector('[data-id="vhdx:demo"]').click(); $('btnClean').click()`, '#confirm');
     await shot('ai', "$('cNo').click(); selectView('ai'); $('aiSelect').click()", '#aiRows input:checked');
     await shot('suggestions', "document.querySelector('[data-ai-tab=suggestions]').click()", '[data-suggestion]');
+    await resize(950);
+    await shot('models', `document.querySelector('[data-ai-tab=models]').click(); document.querySelector('[data-item="6"]').click()`, '.model-version');
+    await run("$('inspector').close()");
+    await resize(780);
     await shot('apps', "selectView('apps')", '#appForce');
     await shot('leftovers', "$('appRemove').click(); $('cYes').click()", '#appRecycle');
     await shot('batch', `document.querySelector('[data-app-tab=batch]').click();
@@ -221,7 +234,7 @@ async function capture(language, theme, subdir) {
     await resize(1120);
     await shot('history', "selectView('history')", '#growthList .above');
     await resize(780);
-    await shot('update', `selectView('overview'); paintUpdate({current:'2.2.0',latest:'2.3.0',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
+    await shot('update', `selectView('overview'); paintUpdate({current:'${previous}',latest:'${version}',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
   }
   win.destroy();
 }

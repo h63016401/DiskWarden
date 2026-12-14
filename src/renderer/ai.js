@@ -10,7 +10,7 @@ const aiView = (() => {
   const date=i=>i.modified?new Date(i.modified).toLocaleDateString(state.lang):'—';
   const risk=i=>`<span class="badge ${i.risk}">${esc(t((['safe','review'].includes(i.risk)?'risk.':'ai.')+i.risk))}</span>`;
   const source=i=>`<span class="source-label"><i class="tile">${desktop.glyph(i.group==='tools'?'code-xml':i.group==='models'?'box':'folder')}</i>
-    <span>${esc(i.tool)}<small>${esc(leaf(i.path))}${i.git?' · '+esc(t('ai.git.'+i.git)):''}</small></span></span>`;
+    <span>${esc(i.tool)}<small>${esc(leaf(i.path))}${i.versionCount?' · '+esc(t('ai.versions'))+' '+i.versionCount:''}${i.git?' · '+esc(t('ai.git.'+i.git)):''}</small></span></span>`;
   const detail=(label,value)=>`<h3>${esc(t(label))}</h3><p>${esc(value)}</p>`;
   const button=(action,text,cls='ghost small')=>`<button class="btn ${cls}" data-action="${action}">${esc(t(text))}</button>`;
 
@@ -136,12 +136,17 @@ const aiView = (() => {
     if (!i) return;
     const canClean=eligible(i);
     let models='';
-    if (i.tags?.length) models+=detail('ai.tags',i.tags.join(' · '));
+    if (i.branch) models+=detail('ai.branch',i.branch);
+    if (i.versions?.length) {
+      models+=detail('ai.common',bytes(i.sharedBytes)+' · '+t('ai.ref'))+
+        `<h3>${esc(t('ai.versions'))} · ${i.versions.length} / ${i.versionCount}</h3>`+
+        i.versions.map(v=>`<p class="model-version"><b>${esc(v.name)}</b><br>${bytes(v.total)} · ${esc(t('ai.common'))} ${bytes(v.common)}${v.incomplete?' · '+esc(t('ai.missing')):''}</p>`).join('');
+    } else if (i.tags?.length) models+=detail('ai.tags',i.tags.join(' · '));
     if (i.downloads?.files) models+=detail('ai.downloads',t('an.filesN',{n:i.downloads.files})+' · '+bytes(i.downloads.size));
     if (i.weights?.length) {
       models+=`<h3>${esc(t('ai.weights'))}</h3>`+i.weights.map((file,n)=>
         `<button class="pair-path" data-weight="${n}">${desktop.glyph('folder-open')}
-          ${esc(file.path.slice(i.path.length+1))} · ${bytes(file.size)} ${file.pending?esc(t('ai.pending')):''}</button>`).join('');
+          ${esc(file.path.slice(i.path.length+1))} · ${bytes(file.size)} ${file.pending?esc(t('ai.pending'))+' · '+date(file):''}</button>`).join('');
     }
     const body=`${source(i)}<div class="surface drawer-stat">${risk(i)}<strong>${bytes(i.size)}</strong>
       <p>${esc(t('summary.estimate'))} · ${bytes(i.reclaimable)}</p><p>${esc(t('ai.modified'))} · ${date(i)}</p></div>`+

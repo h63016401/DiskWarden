@@ -6,6 +6,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const {createIndex}=require('./model-versions');
 const { run } = require('./util');
 
 const key = p => path.resolve(p).toLowerCase();
@@ -91,7 +92,8 @@ async function gitEvidence(dir, signal) {
   const untracked = new Set(files.filter(x=>x.startsWith('?? ')).map(x=>key(path.join(dir,x.slice(3)))));
   const tree = trees.stdout.split('\0\0').find(s=>s.startsWith('worktree ') && key(s.split('\0')[0].slice(9))===key(dir));
   const state = tree?.includes('\0locked')?'locked':files.length?'changes':'clean';
-  return { state, untracked };
+  const branch=tree?.split('\0').find(s=>s.startsWith('branch '))?.slice(7).replace(/^refs\/heads\//,'');
+  return { state:tree?state:'unknown', untracked, branch:branch || tree?.split('\0').find(s=>s.startsWith('HEAD '))?.slice(5,15) };
 }
 
 async function running(tool) {
@@ -127,9 +129,23 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
   async function scan(config = {}, signal = new AbortController().signal, notify = () => {}) {
     const cfg = { projects:[], models:[], exclude:[], ignored:[], ...config };
     const locations=targets(home,roaming,env,cfg);
+    const codex=env.CODEX_HOME || path.join(home,'.codex');
+    let autoRoot, codexIncomplete=false;
+    if (path.isAbsolute(codex) && !cfg.exclude.some(d=>under(codex,d))) {
+      try {
+        if (await plainDirectory(codex)) {
+          for (const name of await fsp.readdir(codex)) {
+            if (/^logs(?:_\d+)?\.sqlite(?:-wal|-shm|-journal)?$/i.test(name))
+              locations.push({dir:path.join(codex,name),group:'tools',kind:'sqlite',tool:'Codex',risk:'protected'});
+            if (name==='worktrees') autoRoot=path.join(codex,name);
+          }
+        }
+      } catch (e) { codexIncomplete=e.code!=='ENOENT'; }
+    }
     const readOnly=[...cfg.projects,...locations.filter(t=>t.kind!=='cache').map(t=>t.dir)];
     const items = [], actions = new Map(), candidates = new Map(), errors = [];
     const usage = {}, uncertain = new Set();
+    if (codexIncomplete) uncertain.add('Codex');
     const seen = new Map(), visited = new Set(), shared = [], gitCache = new Map();
     const ignored = new Set(cfg.ignored.map(v=>v.id));
     const excluded = p => cfg.exclude.some(dir=>under(p,dir));
@@ -152,21 +168,22 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
       const dir = t.dir;
       if (truncated || excluded(dir) || visited.has(key(dir))) return;
       const item = { id:digest(t.group+'|'+key(dir)), group:t.group, kind:t.kind, tool:t.tool,
-        risk:t.risk, path:dir, size:0, reclaimable:0, files:0, modified:0, git:t.git || '', partial:false };
+        risk:t.risk, path:dir, size:0, reclaimable:0, files:0, modified:0, branch:t.branch, git:t.git || '', partial:false };
       if (ignored.has(item.id) && t.group==='projects') return;
       if (t.kind==='model') {
         item.weights=[];
         item.downloads={files:0,size:0};
         item.tags=[];
       }
+      const index=t.kind==='model' && !monitorOnly ? createIndex(t.tool,dir) : null;
       const allowed = [];
       const overlapping=t.kind==='cache' && readOnly.some(p=>under(p,dir)||under(dir,p));
       let rootId;
       try {
         const base = await stat(dir);
         if (base.isSymbolicLink()) { warn(dir,'link'); return; }
-        if (base.isDirectory()) rootId = await plainDirectory(dir);
-        else if (base.isFile() && t.group==='projects') rootId = await plainDirectory(path.dirname(dir));
+        if (base.isDirectory() && t.kind!=='sqlite') rootId = await plainDirectory(dir);
+        else if (base.isFile() && (t.group==='projects'||t.kind==='sqlite')) rootId = await plainDirectory(path.dirname(dir));
         if (!rootId) { warn(dir,'link'); return; }
         const pending = [dir];
         while (pending.length && !truncated) {
@@ -174,7 +191,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
           if (!tick(t.tool) || excluded(p)) continue;
           try {
             const s = await stat(p);
-            if (s.isSymbolicLink()) continue;
+            if (s.isSymbolicLink()) { if (index) await index.link(p); continue; }
             if (s.isDirectory()) {
               if (visited.has(key(p))) continue;
               visited.add(key(p));
@@ -187,6 +204,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
             }
             if (!s.isFile() || s.size === 0n) continue;
             const id=identity(s), size=Number(s.size), prior=seen.get(id);
+            if (index) await index.file(p,id,size);
             if (prior) {
               if (prior !== p && shared.length<300) shared.push({paths:[prior,p],size,kind:'shared'});
               continue;
@@ -212,8 +230,8 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
               const pendingDownload=unfinished.test(name);
               if (pendingDownload) { item.downloads.files++; item.downloads.size+=size; }
               if (weight || pendingDownload) {
-                item.weights.push({path:p,size,pending:pendingDownload});
-                item.weights.sort((a,b)=>b.size-a.size);
+                item.weights.push({path:p,size,modified:Number(s.mtimeMs),pending:pendingDownload});
+                item.weights.sort((a,b)=>Number(b.pending)-Number(a.pending) || b.size-a.size);
                 if (item.weights.length>20) item.weights.pop();
               }
             }
@@ -228,7 +246,8 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
         if (item.partial) warn(dir,'partial');
         if (t.group!=='projects' && !t.custom) usage[t.tool]=(usage[t.tool] || 0)+item.size;
         if (monitorOnly) return;
-        if (item.size===0) return;
+        if (index) Object.assign(item,index.results());
+        if (item.size===0 && t.kind!=='worktree' && !item.versionCount) return;
         if (t.kind==='cache') {
           if (!allowed.length || item.partial) {
             item.risk='review'; item.reclaimable=0;
@@ -251,7 +270,10 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
     for (const name of uncertain) delete usage[name];
     signal.throwIfAborted();
     if (monitorOnly) return { usage };
-    for (const root of cfg.projects) {
+    const roots=[...cfg.projects];
+    if (autoRoot && !roots.some(p=>under(autoRoot,p))) roots.push(autoRoot);
+    for (const root of roots) {
+      const automatic=root===autoRoot && !cfg.projects.includes(root);
       const queue = [{ dir:root, project:root, repo:null }];
       while (queue.length && !truncated) {
         const {dir,project,repo}=queue.pop();
@@ -262,24 +284,25 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
           const marker=entries.find(e=>e.name==='.git');
           const top=marker?dir:project;
           let git=repo;
-          if (marker && !marker.isSymbolicLink()) {
+          if (!automatic && marker && !marker.isSymbolicLink()) {
             if (!gitCache.has(dir)) gitCache.set(dir,await gitEvidence(dir,signal));
             git=gitCache.get(dir);
           }
           const record = (p,kind,risk)=>measure({ dir:p, group:'projects', tool:path.basename(top), kind,risk,
-            git:git?.untracked.has(key(p))?'untracked':git?.state || 'unknown' });
+            branch:git?.branch, git:git?.untracked.has(key(p))?'untracked':git?.state || 'unknown' });
           if (marker?.isFile()) {
             await record(dir,'worktree','protected');
             continue;
           }
+          if (automatic && (marker || path.relative(root,dir).split(path.sep).length>=3)) continue;
           visited.add(key(dir));
           for (const e of entries) {
             if (!tick('Git') || e.isSymbolicLink() || skip.has(e.name.toLowerCase())) continue;
             const p=path.join(dir,e.name);
             if (e.isDirectory()) {
-              if (outputs.has(e.name.toLowerCase())) await record(p,'output','review');
+              if (!automatic && outputs.has(e.name.toLowerCase())) await record(p,'output','review');
               else queue.push({dir:p,project:top,repo:git});
-            } else if (e.isFile() && temp.test(e.name)) await record(p,'temporary','review');
+            } else if (!automatic && e.isFile() && temp.test(e.name)) await record(p,'temporary','review');
           }
         } catch (e) {
           signal.throwIfAborted();

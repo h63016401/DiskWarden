@@ -147,3 +147,38 @@ test('project evidence is opt-in and read-only, including unknown source and mis
   const limited=createInventory({home:at('home'),env:{},limit:1});
   assert.equal((await limited.scan(cfg)).truncated,true);
 });
+
+test('SQLite transactions and auto-discovered Codex worktrees stay protected',async t=>{
+  const {write,inv,at}=await fixture(t);
+  for(const suffix of ['','-wal','-shm']) await write('.codex/logs_2.sqlite'+suffix);
+  await write('.codex/state_2.sqlite');
+  await write('.codex/worktrees/a/demo/.git','gitdir: hidden');
+  await write('.codex/worktrees/a/demo/work.txt');
+  const a=await inv.scan();
+  assert.equal(a.items.filter(i=>i.kind==='sqlite').length,3);
+  assert.equal(a.items.find(i=>i.kind==='worktree').size,3);
+  assert.ok(a.items.every(i=>i.risk==='protected'));
+  await assert.rejects(inv.clean(a.batch,[a.items[0].id]),/stale/);
+  assert.equal((await inv.scan({exclude:[at('.codex')]})).items.length,0);
+});
+
+test('version references count physical blobs once even across revisions and tags',async t=>{
+  const {write,at,inv}=await fixture(t);
+  const store='.ollama/models/', hub='.cache/huggingface/hub/models--a--b/snapshots/';
+  const digest='a'.repeat(64);
+  await write(store+'blobs/sha256-'+digest);
+  for (const tag of ['x','y']) await write(store+'manifests/reg/org/model/'+tag,
+    JSON.stringify({config:{digest:'sha256:'+digest},layers:[{digest:'../../external'}]}));
+  await write(hub+'one/a.bin');
+  await write(hub+'two/b.json','1');
+  await fs.link(at(hub+'one/a.bin'),at(hub+'two/a.bin'));
+  const a=await inv.scan();
+  for(const item of a.items){
+    assert.equal(item.versionCount,2);
+    assert.equal(item.sharedBytes,3);
+    assert.equal(item.reclaimable,0);
+    assert.equal(item.versions[0].total,item.tool==='Ollama'?3:4);
+    assert.equal(item.versions[0].incomplete,item.tool==='Ollama');
+  }
+  assert.equal(a.items.length,2);
+});
