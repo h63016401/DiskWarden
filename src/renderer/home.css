@@ -107,3 +107,23 @@
 #confirm .panel{max-height:90vh;overflow:auto}
 #list .r-size{white-space:normal}
 @media(max-width:1080px){.advice{font-size:12px}.advice>b{display:none}#allAdvice{font-size:12px}}
+
+#inspector.usage-wide{width:min(92vw,980px)}
+#inspector.usage-wide .section-heading{z-index:2}
+.usage-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;align-items:start}
+.usage-grid aside{position:sticky;top:76px;max-height:calc(100vh - 94px);overflow:auto}
+.usage-grid label,.usage-table>div{display:flex;align-items:center;gap:14px;font-size:14px;padding:16px 12px;border-bottom:1px solid var(--line)}
+.usage-grid label,.usage-grid summary{cursor:pointer}
+.usage-grid label:has(:checked){background:var(--s2);color:var(--accent-lo)}
+.usage-grid input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.usage-grid small{display:block;margin-top:7px;color:var(--dim)}
+#modelTotals{border-radius:14px;padding:6px 18px;background:var(--s2);margin-bottom:14px}
+#modelTotals>div{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;padding:13px 0}
+#modelTotals strong{font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
+#modelTotals>div:last-of-type{border-top:1px solid var(--line);color:var(--teal)}
+#modelRefs details{font-size:14px;line-height:1.6;border-top:1px solid var(--line);padding:10px 0}
+.usage-table>div{display:grid;grid-template-columns:1.5fr repeat(6,1fr);font-size:13px;text-align:right;gap:8px}
+.usage-table b:first-child{text-align:left}
+.usage-table b:last-child{color:var(--teal)}
+.usage-table>div:first-child{background:var(--s2);line-height:1.6;color:var(--dim)}
+#drawerBody [data-action=simulate]{margin-top:16px}

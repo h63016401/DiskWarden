@@ -5,6 +5,7 @@ const path = require('node:path');
 // Only join references to files independently measured in this scan. A manifest
 // or a snapshot link must never direct the scanner to open an arbitrary target.
 function createIndex(tool, root) {
+  const manifests=[];
   const blobs = new Map(), versions = new Map();
   const windows = process.platform === 'win32';
   const norm = p => windows ? p.toLowerCase() : p;
@@ -25,7 +26,7 @@ function createIndex(tool, root) {
       else v.incomplete = true;
     } catch { v.incomplete = true; }
   }
-  async function file(p,id,size) {
+  async function file(p,id,size,nlink=1) {
     const key = rel(p);
     if (tool === 'Hugging Face') {
       const match = hf.exec(key);
@@ -36,22 +37,30 @@ function createIndex(tool, root) {
         const parts = key.split('/');
         const v = version(parts.slice(1,-1).join('/')+':'+parts.at(-1));
         if (size > 524288) { v.incomplete=true; return; }
-        try {
-          const manifest = JSON.parse(await fs.readFile(p,'utf8'));
-          for (const layer of [manifest.config,...manifest.layers]) {
-            const digest = layer?.digest;
-            if (typeof digest === 'string' && /^sha256:[a-f0-9]{64}$/i.test(digest)) {
-              v.refs.add('blobs/'+digest.toLowerCase().replace(':','-'));
-            } else v.incomplete = true;
-          }
-        } catch { v.incomplete=true; }
+        manifests.push({p,v,id,size});
         return;
       }
       if (!key.startsWith('blobs/')) return;
     } else return;
-    blobs.set(norm(key),{id,size});
+    blobs.set(norm(key),{id,size,nlink,name:key});
   }
-  function results() {
+  async function results() {
+    const readable=await require('./content-safety').readable(manifests.map(m=>m.p));
+    for (const {p,v,id,size} of manifests) {
+      try {
+        if(!readable.has(p)) throw Error('unavailable');
+        const st=await fs.lstat(p,{bigint:true});
+        if (!st.isFile() || st.dev+':'+st.ino!==id || Number(st.size)!==size) throw Error('changed');
+        const manifest=JSON.parse(await fs.readFile(p,'utf8'));
+        if(!Array.isArray(manifest.layers)) throw Error('unknown');
+        for (const layer of [manifest.config,...manifest.layers]) {
+          const digest=layer?.digest;
+          if(typeof digest==='string' && /^sha256:[a-f0-9]{64}$/i.test(digest))
+            v.refs.add('blobs/'+digest.toLowerCase().replace(':','-'));
+          else v.incomplete=true;
+        }
+      } catch { v.incomplete=true; }
+    }
     const counts = new Map();
     for (const v of versions.values()) {
       v.files = new Map();
@@ -71,7 +80,35 @@ function createIndex(tool, root) {
       }
       return {name:v.name,total,common,incomplete:v.incomplete};
     }).sort((a,b)=>b.total-a.total || a.name.localeCompare(b.name));
+    // Index ALL versions before limiting the renderer list. Each physical
+    // identity contributes at most once to a given set of owners.
+    const physical=new Map(), groups=new Map();
+    let uncertain=rows.some(v=>v.incomplete);
+    for(const b of blobs.values()){
+      if(!physical.has(b.id)) physical.set(b.id,{...b,links:0,owners:[]});
+      const file=physical.get(b.id);
+      file.links++;
+      if(file.nlink!==b.nlink || file.size!==b.size) uncertain=true;
+    }
+    rows.forEach((row,i)=>{
+      for(const id of versions.get(row.name).files.keys()) physical.get(id).owners.push(i);
+    });
+    let examples=0;
+    for(const b of physical.values()){
+      if(!b.owners.length || b.owners[0]>=100) continue;
+      if(b.nlink!==b.links || /:0$/.test(b.id)) uncertain=true;
+      const key=b.owners.join(',');
+      if(!groups.has(key)) groups.set(key,{owners:b.owners.filter(i=>i<100),hidden:b.owners.filter(i=>i>=100).length,
+        extra:b.owners.slice(0,103).filter(i=>i>=100).slice(0,3).map(i=>rows[i].name),size:0,files:0,samples:[]});
+      const group=groups.get(key);
+      group.size+=b.size;
+      group.files++;
+      if(b.owners.length>1 && group.samples.length<3 && examples<128) {
+        group.samples.push(b.name); examples++;
+      }
+    }
     return { versions:rows.slice(0,100), versionCount:rows.length,
+      usage:rows.length?{groups:[...groups.values()],uncertain}:null,
       sharedBytes:[...shared.values()].reduce((a,b)=>a+b,0) };
   }
   return {link,file,results};

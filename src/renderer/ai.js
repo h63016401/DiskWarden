@@ -122,6 +122,8 @@ const aiView = (() => {
   }
 
   function open(title,body,handler) {
+    $('drawerBody').onchange=null;
+    $('inspector').classList.remove('usage-wide');
     $('drawerTitle').textContent=title;
     $('drawerBody').innerHTML=body;
     $('drawerBody').onclick=e=>{
@@ -132,17 +134,66 @@ const aiView = (() => {
     $('inspector').scrollTop=0;
   }
 
+  function usage(){
+    const keys=['trees','logs','models','history','other'];
+    const rows=modelUsage.breakdown(items());
+    open(t('model.usage'),`<div class="usage-table"><div><b>${esc(t('ai.name'))}</b>${keys.map(k=>`<span>${esc(t('model.'+k))}</span>`).join('')}<b>${esc(t('summary.measured'))}</b></div>`+
+      rows.map(row=>`<div><b>${esc(row.name)}${row.partial?' *':''}</b>${keys.map(k=>`<span>${row[k]?bytes(row[k]):'—'}</span>`).join('')}<b>${bytes(row.total)}</b></div>`).join('')+
+      '</div><p>'+esc(t('ai.readonly'))+(rows.some(r=>r.partial)?' * '+esc(t('review.partial')):'')+'</p>');
+    $('inspector').classList.add('usage-wide');
+  }
+
+  function compareVersions(i){
+    const choices=new Set();
+    open(t('model.try')+' · '+i.tool,`<div class="usage-grid"><section>
+      ${button('back','model.back')}
+      <h3>${esc(t('ai.versions'))} · ${i.versions.length} / ${i.versionCount}</h3>
+      ${i.versions.map((v,n)=>`<label><input type="checkbox" data-version="${n}"><span>${esc(v.name)}<small>${bytes(v.total)} · ${esc(t('ai.common'))} ${bytes(v.common)}</small></span></label>`).join('')}
+      </section><aside><div id="modelTotals" aria-live="polite"></div><p>${esc(t('model.check'))}</p>
+      <div id="modelRefs"></div></aside></div>`,b=>{
+        if(b.dataset.action==='back'){
+          inspect(i);
+          $('drawerBody').querySelector('[data-action=simulate]')?.focus();
+        }
+      });
+    $('inspector').classList.add('usage-wide');
+    const update=()=>{
+      const result=modelUsage.simulate(i,choices);
+      $('modelTotals').innerHTML=['total','retained','free'].map((key,n)=>{
+        const value=[result.total,result.retained,result.estimate][n];
+        return `<div>${esc(t('model.'+key))}<strong>${value===null?esc(t('model.unsure')):bytes(value)}</strong></div>`;
+      }).join('')+(result.estimate===null?`<p>${esc(t('model.explain'))}</p>`:'');
+      $('modelRefs').innerHTML=result.shared.length?`<h3>${esc(t('model.shared'))}</h3>`+result.shared.map(g=>{
+        const names=[...g.remaining,...g.extra];
+        if(g.hidden>g.extra.length) names.push(t('model.more',{n:g.hidden-g.extra.length}));
+        return `<details><summary>${esc(t('an.filesN',{n:g.files}))} · ${bytes(g.size)}</summary>
+          <p>${g.samples.map(esc).join('<br>')}</p><b>${names.length?names.map(esc).join('<br>'):esc(t('model.none'))}</b></details>`;
+      }).join(''):'';
+    };
+    $('drawerBody').onchange=e=>{
+      const n=Number(e.target.dataset.version);
+      if(!i.versions[n]) return;
+      if(e.target.checked) choices.add(n); else choices.delete(n);
+      update();
+    };
+    update();
+    $('drawerBody').querySelector('input')?.focus();
+  }
+
   function inspect(i) {
     if (!i) return;
     const canClean=eligible(i);
     let models='';
     if (i.branch) models+=detail('ai.branch',i.branch);
     if (i.versions?.length) {
-      models+=detail('ai.common',bytes(i.sharedBytes)+' · '+t('ai.ref'))+
+      models+=button('simulate','model.try','')+detail('ai.common',bytes(i.sharedBytes)+' · '+t('ai.ref'))+
         `<h3>${esc(t('ai.versions'))} · ${i.versions.length} / ${i.versionCount}</h3>`+
         i.versions.map(v=>`<p class="model-version"><b>${esc(v.name)}</b><br>${bytes(v.total)} · ${esc(t('ai.common'))} ${bytes(v.common)}${v.incomplete?' · '+esc(t('ai.missing')):''}</p>`).join('');
     } else if (i.tags?.length) models+=detail('ai.tags',i.tags.join(' · '));
     if (i.downloads?.files) models+=detail('ai.downloads',t('an.filesN',{n:i.downloads.files})+' · '+bytes(i.downloads.size));
+    if(i.kind==='model' && !i.versions?.length) models+=detail('model.unsure',t('model.explain'));
+    if(i.pendingFiles?.length) models+=`<p>${esc(t('model.note'))}</p>`+i.pendingFiles.map((file,n)=>
+      `<button class="pair-path" data-pending="${n}">${desktop.glyph('folder-open')}<span>${esc(file.path.slice(i.path.length+1))} · ${bytes(file.size)}<br>${esc(t('model.'+modelUsage.status(file)))} · ${date(file)}</span></button>`).join('');
     if (i.weights?.length) {
       models+=`<h3>${esc(t('ai.weights'))}</h3>`+i.weights.map((file,n)=>
         `<button class="pair-path" data-weight="${n}">${desktop.glyph('folder-open')}
@@ -155,6 +206,8 @@ const aiView = (() => {
       `<div class="drawer-actions">${button('reveal','ai.open')}${i.group==='projects'?button('ignore','ai.ignore'):''}
       ${canClean && tab!=='suggestions'?button('select',selected.has(i.id)?'ai.unselect':'ai.select',''):''}</div>`;
     open(t('ai.details'),body,b=>{
+      if (b.dataset.action==='simulate') return compareVersions(i);
+      if (b.hasAttribute('data-pending')) return window.dw.revealPath(i.pendingFiles[Number(b.dataset.pending)].path);
       if (b.hasAttribute('data-weight')) return window.dw.revealPath(i.weights[Number(b.dataset.weight)].path);
       if (b.dataset.action==='reveal') return window.dw.revealPath(i.path);
       $('inspector').close();
@@ -265,6 +318,7 @@ const aiView = (() => {
   }
 
   function wire() {
+    $('aiUsage').onclick=usage;
     $('aiTabs').onclick=e=>{
       const b=e.target.closest('[data-ai-tab]');
       if (!b) return;

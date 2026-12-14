@@ -174,6 +174,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
       if (t.kind==='model') {
         item.weights=[];
         item.downloads={files:0,size:0};
+        item.pendingFiles=[];
         item.tags=[];
       }
       const index=t.kind==='model' && !monitorOnly ? createIndex(t.tool,dir) : null;
@@ -189,7 +190,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
         const pending = [dir];
         while (pending.length && !truncated) {
           const p = pending.pop();
-          if (!tick(t.tool) || excluded(p)) continue;
+          if (!tick(t.tool) || excluded(p)) { if(index) item.partial=true; continue; }
           try {
             const s = await stat(p);
             if (s.isSymbolicLink()) { if (index) await index.link(p); continue; }
@@ -203,9 +204,9 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
               }
               continue;
             }
-            if (!s.isFile() || s.size === 0n) continue;
+            if (!s.isFile() || (s.size===0n && !index)) continue;
             const id=identity(s), size=Number(s.size), prior=seen.get(id);
-            if (index) await index.file(p,id,size);
+            if (index) await index.file(p,id,size,Number(s.nlink));
             if (prior) {
               if (prior !== p && shared.length<300) shared.push({paths:[prior,p],size,kind:'shared'});
               continue;
@@ -229,7 +230,12 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
                 item.tags.push(names.slice(2,-1).join('/')+':'+names.at(-1));
               }
               const pendingDownload=unfinished.test(name);
-              if (pendingDownload) { item.downloads.files++; item.downloads.size+=size; }
+              if (pendingDownload) {
+                item.downloads.files++; item.downloads.size+=size;
+                item.pendingFiles.push({path:p,size,modified:Number(s.mtimeMs)});
+                item.pendingFiles.sort((a,b)=>b.size-a.size);
+                if(item.pendingFiles.length>100) item.pendingFiles.pop();
+              }
               if (weight || pendingDownload) {
                 item.weights.push({path:p,size,modified:Number(s.mtimeMs),pending:pendingDownload});
                 item.weights.sort((a,b)=>Number(b.pending)-Number(a.pending) || b.size-a.size);
@@ -247,7 +253,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
         if (item.partial) warn(dir,'partial');
         if (t.group!=='projects' && !t.custom) usage[t.tool]=(usage[t.tool] || 0)+item.size;
         if (monitorOnly) return;
-        if (index) Object.assign(item,index.results());
+        if (index) Object.assign(item,await index.results());
         if (item.size===0 && t.kind!=='worktree' && !item.versionCount) return;
         if (t.kind==='cache') {
           if (!allowed.length || item.partial) {

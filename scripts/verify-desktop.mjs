@@ -258,6 +258,9 @@ try {
   check('Details slide in',await ev(`$('inspector').open && $('inspector').getAnimations().some(a=>a.animationName==='slide-in')`));
   await capture('drawer');
   await click('#drawerClose');
+  await click('#aiUsage');
+  check('Tool summary is read only',await ev("$('inspector').open && !!document.querySelector('.usage-table') && !$('drawerBody').querySelector('input')"));
+  await click('#drawerClose');
   await click('[data-ai-tab="models"]');
   check('Model is inventory only',await ev(`!!$('aiRows').querySelector('.item-info') && !$('aiRows').querySelector('input') && $('aiActions').hidden`));
   await click('[data-ai-tab="duplicates"]');

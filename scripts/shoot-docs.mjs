@@ -55,7 +55,10 @@ Object.assign(ai[6],{versionCount:3,sharedBytes:gb(7.4),versions:[
   {name:'registry.ollama.ai/library/atlas:14b',total:gb(19.6),common:gb(0)},
   {name:'registry.ollama.ai/library/atlas:8b',total:gb(9.2),common:gb(7.4)},
   {name:'registry.ollama.ai/library/atlas:latest',total:gb(8.1),common:gb(7.4)}
-],downloads:{files:2,size:gb(3.1)}});
+],downloads:{files:2,size:gb(3.1)},pendingFiles:[
+  {path:ai[6].path+'\\blobs\\sha256-18fa-partial',size:gb(2.4),modified:when-12*day},
+  {path:ai[6].path+'\\blobs\\sha256-ab81-partial',size:gb(0.7),modified:when-day}],
+  usage:{groups:[[19.6,0],[1.8,1],[0.7,2],[7.4,1,2]].map(([size,...owners])=>({size:gb(size),owners,hidden:0,extra:[],files:1,samples:['blobs/sha256-4d83ab…98ce']}))}});
 const increases = [
   ['Ollama', 'ai', 32.6, 8.4], ['docker.buildcache', 'docker', 12.6, 3.6],
   ['dev.npm', 'dev', 5.6, 1.5], ['win.temp.user', 'windows', 2.3, 0.46],
@@ -246,6 +249,8 @@ async function capture(language, theme, subdir) {
     await shot('suggestions', "document.querySelector('[data-ai-tab=suggestions]').click()", '[data-suggestion]');
     await resize(950);
     await shot('models', `document.querySelector('[data-ai-tab=models]').click(); document.querySelector('[data-item="6"]').click()`, '.model-version');
+    await shot('simulate', `document.querySelector('[data-action=simulate]').click(); document.querySelector('[data-version="1"]').click();document.querySelector('#modelRefs summary').click()`,'#modelRefs details[open]');
+    await shot('aiusage', "$('inspector').close(); $('aiUsage').click()", '.usage-table');
     await run("$('inspector').close()");
     await resize(780);
     await shot('apps', "selectView('apps')", '#appForce');
