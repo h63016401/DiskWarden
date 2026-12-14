@@ -12,9 +12,9 @@ const desktop = (() => {
   function readout(id) {
     cancelAnimationFrame(counter);
     const s=sources.find(x=>x.id===id);
-    $('ringLabel').textContent = t(s ? 'nav.'+id : 'summary.total');
+    $('estimateLabel').textContent = t(s ? 'nav.'+id : 'summary.total');
     $('kpiTotal').textContent = bytes(s ? s.value : total);
-    $('ringCount').textContent = s ? s.pct.toFixed(1)+'%' : t('summary.count',{n:sources.filter(x=>x.value).length});
+    $('estimateCount').textContent = s ? s.pct.toFixed(1)+'%' : t('summary.count',{n:sources.filter(x=>x.value).length});
     for (const el of document.querySelectorAll('[data-source]')) {
       el.classList.toggle('hot',el.dataset.source===id);
       el.classList.toggle('muted',!!id && el.dataset.source!==id);
@@ -24,8 +24,7 @@ const desktop = (() => {
   function render() {
     const scan=state.scan;
     const ai=aiView.data();
-    const items=scan?.items || [];
-    const vhdx=sum(items,'fileSize');
+    homeView.render(scan,ai);
     const old=total;
     const changed=scan!==lastScan || ai?.batch!==lastBatch;
     lastScan=scan;
@@ -33,29 +32,16 @@ const desktop = (() => {
     $('sectionName').textContent=t('nav.'+state.view);
     $('toggleList').textContent=t($('reviewList').hidden?'summary.all':'summary.less');
     $('dashboard').hidden=state.view!=='overview';
-    sources=Object.keys(icons).map((id,i)=>{
-      const local=id==='ai' ? ai?.items||[] : items.filter(x=>x.group===id || id==='docker' && x.group==='vhdx');
-      const value=sum(local,id==='ai'?'reclaimable':'size');
-      const stats=scan?.docker?.stats;
-      const cacheInUse=(stats?.buildCache||0)-(stats?.buildCacheReclaimable??stats?.buildCache??0);
-      const measured=id==='docker' ? vhdx || value+cacheInUse : sum(local,'size');
-      return {id, value, measured, color:`var(--chart${i})`, ready:id==='ai'?!!ai:!!scan};
-    });
+    sources=overviewData.sources(scan,ai);
     total=sum(sources,'value');
-    let offset=0, arcs='', legend='', rows='';
-    const active=sources.filter(s=>s.value>0).length;
+    let bars='', legend='', rows='';
     for (const s of sources) {
       const {id,value,measured,color,ready}=s;
       const pct=s.pct=total?value*100/total:0;
       const style=`data-source="${id}" data-goto="${id}" style="--series:${color}"`;
       const label=esc(t('nav.'+id));
       const val=ready?bytes(value):'—';
-      if (pct>0) {
-        const len=active>1 ? pct-Math.min(0.36,pct/4) : pct;
-        arcs+=`<circle cx="120" cy="120" r="102" pathLength="100" stroke-dasharray="${len} ${100-len}"
-          stroke-dashoffset="${-offset}" ${style}><title>${label} · ${val}</title></circle>`;
-        offset+=pct;
-      }
+      if (pct>0) bars+=`<span data-source="${id}" data-goto="${id}" style="--part:${pct}%;--series:${color}"></span>`;
       legend+=`<button ${style}><i class="dot"></i><span>${label}</span><b>${val}</b></button>`;
       const desc=id==='docker' && scan && !scan.docker.available ? t('card.docker.off') : t('summary.'+id);
       rows+=`<button class="source-grid" ${style}>
@@ -63,7 +49,7 @@ const desktop = (() => {
         <span class="share"><span><i style="transform:scaleX(${pct/100})"></i></span>${pct>0&&pct<1?'&lt;1':Math.round(pct)}%</span>
         <span>${ready?bytes(measured):'—'}</span><b>${val}</b>${glyph('chevron-right')}</button>`;
     }
-    $('diskRing').innerHTML=`<circle class="base" cx="120" cy="120" r="102"/>`+arcs;
+    $('segments').innerHTML=bars;
     $('legend').innerHTML=legend;
     $('sources').innerHTML=rows;
     readout();
@@ -77,7 +63,6 @@ const desktop = (() => {
         else $('kpiTotal').textContent=bytes(total);
       };
       counter=requestAnimationFrame(step);
-      $('diskRing').animate([{opacity:0,transform:'rotate(-114deg) scale(.95)'},{opacity:1,transform:'rotate(-90deg)'}],{duration:480,easing:'ease-out'});
     }
   }
 
@@ -227,6 +212,7 @@ const desktop = (() => {
   }
 
   function wire() {
+    homeView.wire();
     storageView.wire();
     window.dw.onGrowth(value=>{sequence++;paintGrowth(value);});
     $('growthList').onclick=openGrowth;

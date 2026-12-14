@@ -117,8 +117,24 @@ try {
     await capture('ai-'+w);
     await fit('AI '+w);
   }
-  await nav('apps');
+  await nav('overview');
+  await click('#reportOpen');
+  await until(`$('reportDialog').open`);
+  check('Report previews totals without personal paths',await ev(`$('reportPreview').querySelectorAll('tbody tr').length===4 && !$('reportPreview').innerText.includes('Sample Studio')`));
+  await click('#reportDialog [data-close]');
+  await click('#preferencesOpen');
+  await ev(`$('priority').value='ai';$('minimum').value='0';$('prefForm').requestSubmit()`);
+  await until(`!$('homeOptions').open && $('adviceJump').textContent.includes('Cursor')`);
+  check('Preference saved',await ev(`dw.getSettings().then(s=>s.homePriority==='ai')`));
+  await click('#adviceJump');
+  check('Advice opens review without selecting or deleting',await ev(`$('inspector').open && $('aiClean').disabled`));
+  await click('#drawerClose');
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}));
+    $('findInput').value='Sample Studio'; $('findInput').dispatchEvent(new Event('input'))`);
+  await until(`$('findList').textContent.includes('Sample Studio')`);
+  await ev(`$('findInput').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))`);
   await until(`!!$('appForce')`);
+  check('Keyboard search navigates to the installed app without an uninstall',await ev(`state.view==='apps' && !$('finder').open && $('appQuery').value==='Sample Studio' && $('confirm').hidden`));
   const sample=path.join(fixture,'Programs','Sample Studio');
   const prefs=path.join(fixture,'roaming','Sample Studio');
   if (!await ev(`$('appDetail').innerText.includes(${JSON.stringify(sample)}) && $('appRows').childElementCount===1`))

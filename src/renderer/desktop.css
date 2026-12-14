@@ -71,20 +71,7 @@ h2{font-size:16px;line-height:1.35;font-weight:600}
 .surface{background:var(--s1);border:1px solid var(--line);border-radius:14px;min-width:0}
 .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;
   min-height:var(--heading);padding:0 var(--pad)}
-.hero-grid,.history-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:var(--gap);margin-bottom:var(--gap)}
-.hero-grid>.surface{height:var(--hero);display:flex;flex-direction:column}
-.composition-body{display:flex;flex:1;align-items:center;gap:var(--pad);min-height:0;padding:0 var(--pad) var(--pad)}
-.donut{position:relative;width:46%;height:100%;display:grid;place-items:center}
-#diskRing{width:100%;height:100%;position:absolute;transform:rotate(-90deg);fill:none;stroke-width:23;stroke:var(--track)}
-#diskRing [data-source]{stroke:var(--series);cursor:pointer;transition:stroke-width .16s,opacity .16s}
-#diskRing .muted{opacity:.44}
-#diskRing .hot{stroke-width:29}
-.ring-label{position:absolute;display:grid;justify-items:center;gap:6px;color:var(--dim);font-size:12px;pointer-events:none}
-.ring-label strong{font-size:clamp(22px,2vw,34px);font-weight:600;color:var(--ink)}
-.ring-label small{font-size:11px}
-#legend{flex:1;min-width:0}
-#legend button{width:100%;display:flex;align-items:center;gap:9px;font-size:13px;color:var(--dim);padding:clamp(8px,1.45vh,15px) 6px;border-radius:7px}
-#legend b{margin-left:auto;color:var(--ink);white-space:nowrap;font-weight:600}
+.history-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:var(--gap);margin-bottom:var(--gap)}
 .dot{background:var(--series);width:9px;height:9px;border-radius:100%;flex:none}
 #legend button.hot,button.source-grid.hot{background:var(--s2);color:var(--ink)}
 .trend-readout{display:flex;align-items:center;gap:14px;padding:0 var(--pad)}
@@ -119,7 +106,7 @@ button.source-grid>.glyph{justify-self:end;width:15px}
 .share span,.share i{display:block;height:6px;border-radius:8px;background:var(--track)}
 .share i{background:var(--series);transform-origin:left;animation:grow-share .55s ease-out}
 @keyframes grow-share{from{transform:scaleX(0)}}
-#dashboard:not([hidden])+#reviewList{margin-top:var(--gap)}
+#dashboard:not([hidden])~#reviewList{margin-top:var(--gap)}
 #reviewList>.section-heading{padding:0}
 #reviewList:not([hidden]),#pResult:not([hidden]){animation:fade-up .24s ease-out}
 .card.hi{background:var(--sel);border-color:var(--line)}
@@ -279,11 +266,6 @@ button.source-grid>.glyph{justify-self:end;width:15px}
   .source-label small{font-size:11px}
   .source-label{gap:8px}
   .tile{width:31px;height:31px}
-  .composition-body{gap:8px}
-  .donut{width:44%}
-  .ring-label{gap:3px;font-size:11px}
-  .ring-label strong{font-size:20px}
-  #legend button{font-size:12px;gap:5px;padding:9px 2px}
   .trend-readout strong{font-size:22px}
   .segmented button{padding:7px 14px}
   .btn{min-height:35px}
@@ -303,8 +285,6 @@ button.source-grid>.glyph{justify-self:end;width:15px}
 @media(max-height:625px){
   #aiRows>.ai-grid,.ai-actions{min-height:52px}
   :root{--hero:194px;--row:48px;--heading:43px}
-  #legend button{padding:7px 2px}
-  .ring-label strong{font-size:18px}
   .btn.small{min-height:28px}
   .side-foot{padding-top:8px}
   .nav-i{min-height:36px}

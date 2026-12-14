@@ -1,19 +1,34 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**2.6.0 stable** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.0.0 stable** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
-**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v2.6.0/DiskWarden-Setup-2.6.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v2.6.0) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.0.0/DiskWarden-Setup-3.0.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.0.0) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
-![The 2.6 overview shows a ring chart of reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
+![The 3.0 overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
-In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The ring shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 2.6 interface with sample data.
+In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 3.0 interface with sample data.
 
 ## First scan
 
+### Home, search and reports
+
+- **Overview** pairs estimated savings with the last 30 days of free space. Hover over the segmented bar or focus a source to compare its share. Reduce motion in Settings skips the count, chart and page transitions.
+- **Search** with `Ctrl+K` for a page, cleanup item, AI tool, model version or installed app. Use ↑ ↓ to choose, Enter to open and Esc to close. Opening a result only navigates to the item.
+- **Personalize suggestions** by preferred source and minimum item size (any, 100 MB or 1 GB). Only safe standard items without an administrator requirement and verified AI caches qualify. Review opens details without selecting anything.
+- **Report** shows 30-day free space changes, cleanup totals, time to full and the storage breakdown. Export a standalone HTML copy without file names, paths or installed app lists.
+
+![Search Docker across pages, cleanup items and installed applications](docs/img/en/search.png)
+
+[View suggestion preferences](docs/img/en/preferences.png)
+
+![Storage report preview and HTML export](docs/img/en/report.png)
+
+### First cleanup
+
 1. **Wait for the scan.** DiskWarden scans on startup. Choose **Rescan** to see the five stages and **Run in background** to keep browsing. Scans do not delete files.
-2. **Choose a source.** Hover over the ring or legend to see its contribution. Click a legend entry or a table row to inspect the details. **Review all standard items** opens the combined list.
+2. **Choose a source.** Hover over the bar or legend to see its contribution. Click a legend entry or a table row to inspect the details. **Review all standard items** opens the combined list.
 3. **Review the impact.** The standard list starts with nothing selected. Try **Select safe only**, review the individual entries, then click **Clean selected**. Save work in Docker and WSL before compacting a virtual disk. AI cache cleanup has its own confirmation.
 4. **Check the result.** Compare the cleanup log with free space in **Activity**. Other apps writing files, shared Docker layers and virtual disks can all affect the space you actually get back.
 
@@ -23,15 +38,15 @@ In this example, AI tools use **61.6 GB**. Only **3.74 GB** of that is eligible 
 
 | Current version | What to do |
 | --- | --- |
-| New installation or 1.x | Download and run `DiskWarden-Setup-2.6.0.exe`. Upgrading from 1.x requires this one manual installation. |
-| Installed 2.0 through 2.5 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
-| Installed 2.6.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
+| New installation or 1.x | Download and run `DiskWarden-Setup-3.0.0.exe`. Upgrading from 1.x requires this one manual installation. |
+| Installed 2.0 through 2.6 | Open **Settings → Check now**. When the stable release appears, select **Update & restart**. |
+| Installed 3.0.0 stable | Future prompts offer stable releases only. Checks run after startup and daily. Turn off automatic checks under **Settings → Check for updates**. |
 
-![An upgrade from 2.5.0 to 2.6.0. The banner offers View release and Update & restart](docs/img/en/update.png)
+![An upgrade from 2.6.0 to 3.0.0. The banner offers View release and Update & restart](docs/img/en/update.png)
 
 The installer downloads when you click **Update & restart**. DiskWarden checks the version, filename, size, SHA-512 and GitHub's SHA-256, waits for active scans and cleanup to finish, then installs and restarts. Use **Retry update** if verification fails. If only **View release** is available, download the installer from that page.
 
-> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-2.6.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
+> The installer is unsigned. Windows SmartScreen may display a warning. Download it from [this repository's releases](https://github.com/h63016401/DiskWarden/releases). In the download folder, run `Get-FileHash .\DiskWarden-Setup-3.0.0.exe -Algorithm SHA256` in PowerShell and compare the result with the release notes. The default installation is per user. Virtual disk compaction and some system operations require administrator approval.
 
 ## Uninstall and leftovers
 
@@ -208,7 +223,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-2.6.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
+The local build creates `dist/DiskWarden-Setup-3.0.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>

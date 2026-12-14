@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decide, metadata, releaseArgs, sha256, verifyAssets } from './release.mjs';
@@ -112,4 +112,25 @@ test('verify installer bytes, exact checksum name and checksum file digest', t =
   writeFileSync(file, data);
   writeFileSync(file + '.sha256', checksum.replace(beta.filename, 'another.exe'));
   assert.throws(() => verifyAssets(beta, dir), /mismatch/);
+});
+
+test('2.4 through 3.0 include both upgrade guides and corresponding screenshots',()=>{
+  for (const [version,shots] of [
+    ['2.4.0',['models']], ['2.5.0',['watch']], ['2.6.0',['developer','projects']],
+    ['3.0.0',['overview','search','preferences','report']],
+  ]) {
+    const meta=metadata(version);
+    const notes=readFileSync(join(import.meta.dirname,'notes',meta.tag+'.md'),'utf8');
+    for(const token of [meta.filename,'更新並重新啟動','Update & restart',meta.tag+'/README.zh-TW.md',meta.tag+'/README.md']) {
+      assert.ok(notes.includes(token),token);
+    }
+    for (const lang of ['', 'en']) for (const name of shots) {
+      const file=join('docs','img',lang,name+'.png');
+      assert.ok(existsSync(file),file);
+    }
+  }
+  for(const file of ['README.md','README.zh-TW.md']){
+    const text=readFileSync(file,'utf8');
+    for(const [,image] of text.matchAll(/\((docs\/img\/[^)]+)\)/g)) assert.ok(existsSync(image),image);
+  }
 });

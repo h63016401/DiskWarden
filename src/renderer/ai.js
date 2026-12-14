@@ -311,5 +311,12 @@ const aiView = (() => {
       else if (!p.done) $('scanMessage').textContent=t(job==='compare'?'ai.comparing':'ai.running',{n:p.count,tool:p.tool});
     });
   }
-  return {wire,render,scan,filterSource,data:()=>data,running:()=>!!job};
+  function focusItem(id) {
+    const item=items().find(i=>i.id===id);
+    if (!item || job) return;
+    filter=''; tab=item.group; safeOnly=false; selected.clear();
+    render();
+    inspect(item);
+  }
+  return {wire,render,scan,filterSource,focusItem,data:()=>data,running:()=>!!job};
 })();

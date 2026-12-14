@@ -153,6 +153,7 @@ function demo(data) {
     appLocks: async () => ({holders:[{name:'Preview',pid:4820}],checked:148,dir:data.leftovers[0].dir}),
     appRecovery: async () => ({days:14,records:data.records}),
     appUninstall: async () => ({ installed:false, items:data.leftovers }),
+    reportPreview:async()=>overviewData.report(data.scan,{items:data.ai},data.series.points.map(p=>({...p,total:data.scan.drive.total})),data.history.last,data.scan.when),
     softwareUpdates:async()=>({status:'ready',items:[
       {name:'Git',id:'Git.Git',current:'2.51.0',available:'2.52.0'},
       {name:'Node.js LTS',id:'OpenJS.NodeJS.LTS',current:'22.18.0',available:'22.19.0'},
@@ -205,7 +206,7 @@ async function capture(language, theme, subdir) {
   const shot = async (name, expr, selector) => {
     if (process.argv.includes('--analyze') && !['analyze','treemap','duplicates'].includes(name)) return;
     await run(expr);
-    await wait(330);
+    await wait(name==='overview'?730:330);
     await run(`Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
       .map(a => a.finished.catch(() => {}))).then(() => true)`);
     if (failures.length) throw Error(failures.join('\n'));
@@ -219,6 +220,12 @@ async function capture(language, theme, subdir) {
     console.log(language, theme, name);
   };
   await shot('overview', "selectView('overview')", '#sources [data-source="ai"]');
+  if (theme==='dark' && !process.argv.includes('--analyze')) {
+    await shot('search', `$('searchOpen').click(); $('findInput').value='Docker'; $('findInput').dispatchEvent(new Event('input'))`, '#find-0');
+    await shot('report', "$('finder').close(); $('reportOpen').click()", '#reportDialog[open]');
+    await shot('preferences', "$('reportDialog').close(); $('preferencesOpen').click()", '#homeOptions[open]');
+    await run("$('homeOptions').close()");
+  }
   await shot('settings', "selectView('settings')", '#setLang');
   await shot('analyze', `selectView('analyze'); DWAnalyze.runScan(${JSON.stringify(tree.path)})`, 'path.sun-seg');
   if (theme === 'light') {

@@ -1,0 +1,10 @@
+.report-content{font-size:14px;line-height:1.45}
+.report-top,.report-numbers{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.report-content h2{font-size:18px;margin:0}
+.report-numbers{padding:18px 0;margin:18px 0;border-block:1px solid var(--line);color:var(--dim);font-size:13px}
+.report-numbers b{display:block;color:var(--ink);font-size:21px;margin-top:6px}
+.report-content svg{color:var(--teal);display:block;margin:14px 0 0;background:linear-gradient(transparent,var(--s2))}
+.report-content table{width:100%;border-collapse:collapse;margin:16px 0}
+.report-content :is(td,th){padding:8px;text-align:right;border-bottom:1px solid var(--line)}
+.report-content :is(td,th):first-child{text-align:left}
+.report-content p,.report-content small,.report-content th{color:var(--dim);font-size:13px}

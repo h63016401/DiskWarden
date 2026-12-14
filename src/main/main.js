@@ -44,6 +44,8 @@ const DEFAULTS = {
   autoLaunch: true,
   startMinimized: true,
   sampleMinutes: 30,
+  homePriority:'largest',
+  homeMinimum:0,
   dockerRetention: 'all',
   notifyBuildCacheGB: 20,
   notifyFreePercent: 15,
@@ -515,7 +517,7 @@ function startSampling() {
 // -------------------------------------------------------------------- ipc ---
 
 const vault=path.join(TEST_PROFILE || process.env.LOCALAPPDATA || USER_DIR,'DiskWarden-Recovery');
-const { protection:aiProtection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
+const { aiSnapshot, protection:aiProtection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
   settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE, monitor,
 });
 const software=updateManager({confirm:async item=>{
@@ -723,6 +725,8 @@ ipcMain.handle('settings:get', () => ({
 ipcMain.handle('settings:set', async (_e, patch) => {
   const allowed = Object.fromEntries(Object.entries(patch || {}).filter(([k]) =>
     Object.hasOwn(DEFAULTS,k) && k!=='recentRoots' && typeof patch[k]===typeof DEFAULTS[k]));
+  if (!['largest','ai','docker','windows','dev'].includes(allowed.homePriority)) delete allowed.homePriority;
+  if (![0,100,1024].includes(allowed.homeMinimum)) delete allowed.homeMinimum;
   if (Object.hasOwn(allowed,'dockerRetention')) allowed.dockerRetention=policy(allowed.dockerRetention);
   settings = { ...settings, ...allowed };
   if (Object.hasOwn(allowed,'notifyGrowthGB')) settings.notifyGrowthGB=threshold(allowed.notifyGrowthGB);
@@ -782,6 +786,36 @@ ipcMain.handle('vhdx:inside', async (_e, id) => {
   } catch (e) {
     return { ok: false, errorText: e.message };
   }
+});
+
+// Render only trusted, aggregate data from the main process. Saving writes
+// the same snapshot that was previewed, even if a background scan finishes.
+const overview=require('../shared/overview');
+let lastReport;
+ipcMain.handle('report:preview',async event=>{
+  if (!lastScan || event.sender!==win?.webContents) return null;
+  const data=overview.report(lastScan,aiSnapshot(),await readHistory(),await readCleans());
+  const lang=activeLang();
+  const body=overview.content(data,t,bytes,lang);
+  const css=fs.readFileSync(path.join(__dirname,'../renderer/report.css'),'utf8');
+  lastReport=`<!doctype html><html lang="${lang}"><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+    <title>DiskWarden · ${t('home.snapshot')}</title><style>
+    body{--ink:#17243a;--dim:#495c72;--line:#dce4ee;--teal:#00796d;--s2:#f3f6fb;
+      font:16px "Segoe UI",sans-serif;max-width:800px;padding:36px;margin:auto;color:var(--ink)}
+    ${css}</style><body><h1>DiskWarden</h1><main class="report-content">${body}</main></body></html>`;
+  return data;
+});
+registerFileAction('report:save',async event=>{
+  if (!lastReport || TEST_PROFILE || event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame) return false;
+  const html=lastReport;
+  const {canceled,filePath}=await dialog.showSaveDialog(win,{
+    defaultPath:'DiskWarden-'+new Date().toISOString().slice(0,10)+'.html',filters:[{name:'HTML',extensions:['html']}]
+  });
+  if (canceled) return false;
+  if (path.extname(filePath).toLowerCase()!=='.html') throw Error('extension');
+  await fsp.writeFile(filePath,html,'utf8');
+  return true;
 });
 
 // The clean log, summarised for the settings page.

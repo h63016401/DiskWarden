@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="analyze.css">
 <link rel="stylesheet" href="desktop.css">
 <link rel="stylesheet" href="apps.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="report.css">
 </head>
 <body>
 <div class="shell">
@@ -62,24 +64,25 @@
           <div class="head-s" id="kpiSub"></div>
         </div>
         <div class="head-acts">
+          <button id="searchOpen" class="btn ghost" aria-keyshortcuts="Control+k"><i class="search-icon"></i><span data-i18n="home.search"></span><kbd>Ctrl K</kbd></button>
+          <button id="reportOpen" class="btn ghost"><i class="glyph" style="--icon:url('../../assets/ui/activity.svg')"></i><span data-i18n="home.report"></span></button>
           <button class="btn ghost icon-only" id="themeFlip" data-i18n-title="set.theme"><i class="glyph" style="--icon:url('../../assets/ui/sun.svg')"></i></button>
           <button class="btn" id="btnRescan"></button>
         </div>
       </header>
       <div id="dashboard">
-        <div class="hero-grid">
-          <div class="surface composition">
+        <div class="home-panel surface">
+        <div class="home-main">
+          <div class="composition">
             <div class="section-heading"><h2 data-i18n="summary.estimate"></h2><button class="link" data-goto="analyze" data-i18n="summary.explore"></button></div>
-            <div class="composition-body">
-              <div class="donut">
-                <svg id="diskRing" viewBox="0 0 240 240" aria-hidden="true"></svg>
-                <div class="ring-label"><span id="ringLabel" data-i18n="summary.total"></span><strong id="kpiTotal" class="head-v">—</strong><small id="ringCount"></small></div>
-              </div>
-              <div id="legend"></div>
+            <div class="estimate-line"><strong id="kpiTotal">—</strong>
+              <div><span id="estimateLabel"></span><b id="estimateCount"></b></div>
             </div>
+            <div id="segments" aria-hidden="true"></div>
+            <div id="legend"></div>
           </div>
-          <div class="surface trend-card">
-            <div class="section-heading"><h2 data-i18n="trend.title"></h2><button class="link" data-goto="history" data-i18n="summary.days"></button></div>
+          <div class="trend-card">
+            <div class="section-heading"><h2 data-i18n="home.free"></h2><button class="link" data-goto="history" data-i18n="summary.days"></button></div>
             <div class="trend-readout"><strong id="freeNow">—</strong><span id="trendDelta"></span>
               <button class="growth-alert" id="growthAlert" data-goto="history" hidden></button>
             </div>
@@ -88,7 +91,16 @@
               <div id="trendStat" class="trend-stat"></div>
             </div>
             <div class="trend-start" id="trendStart" data-i18n="summary.collect"></div>
+            <div class="home-prediction"><span data-i18n="watch.forecast"></span><strong id="timeLeft"></strong></div>
           </div>
+        </div>
+        <div class="advice">
+          <i class="glyph" style="--icon:url('../../assets/ui/sparkles.svg')"></i>
+          <b data-i18n="home.advice"></b>
+          <button id="adviceJump"></button>
+          <button id="adviceNext" data-i18n-title="home.next"></button>
+          <button id="preferencesOpen"><i class="glyph" style="--icon:url('../../assets/ui/settings2.svg')"></i><span data-i18n="home.personal"></span></button>
+        </div>
         </div>
         <div class="surface sources">
           <div class="section-heading"><h2 data-i18n="summary.sources"></h2>
@@ -441,6 +453,35 @@
   <h2 id="drawerTitle"></h2><button id="drawerClose" class="btn ghost icon-only" data-i18n-title="btn.done">×</button></div>
   <div id="drawerBody"></div>
 </dialog>
+<dialog id="finder" class="home-modal" aria-labelledby="findLabel">
+  <div class="search-field"><i class="search-icon"></i><input id="findInput" type="search" autocomplete="off" role="combobox" aria-controls="findList" aria-expanded="true" aria-autocomplete="list" maxlength="100">
+    <button data-close data-i18n-title="home.close">Esc</button></div>
+  <div id="findList" role="listbox"></div>
+  <div id="findLabel" data-i18n="home.keys"></div>
+</dialog>
+<dialog id="homeOptions" class="home-modal" aria-labelledby="prefTitle">
+  <form id="prefForm">
+    <h2 id="prefTitle" data-i18n="home.personal"></h2>
+    <p data-i18n="home.explain"></p>
+    <label><span data-i18n="home.preferences"></span><select id="priority">
+      <option value="largest" data-i18n="home.largest"></option>
+      <option value="ai" data-i18n="nav.ai"></option><option value="dev" data-i18n="nav.dev"></option><option value="windows" data-i18n="nav.windows"></option><option value="docker" data-i18n="nav.docker"></option>
+    </select></label>
+    <label><span data-i18n="home.threshold"></span><select id="minimum">
+      <option value="0" data-i18n="home.any"></option><option value="100">100 MB</option><option value="1024">1 GB</option>
+    </select></label>
+    <footer><button type="button" class="btn ghost" data-close data-i18n="devtools.cancel"></button>
+    <button class="btn" type="submit" data-i18n="home.save"></button></footer>
+  </form>
+</dialog>
+<dialog id="reportDialog" class="home-modal" aria-label="DiskWarden">
+  <div id="reportPreview" class="report-content"></div>
+  <footer><span id="reportMessage" role="status"></span>
+    <button class="btn ghost" data-close data-i18n="home.close"></button>
+    <button class="btn" id="reportSave" data-i18n="home.export"></button></footer>
+</dialog>
+<script src="../shared/overview.js"></script>
+<script src="home.js"></script>
 <script src="developer.js"></script>
 <script src="watch.js"></script>
 <script src="desktop.js"></script>

@@ -100,5 +100,5 @@ module.exports = function registerAI({ settings, saveSettings, recordClean, wind
     await saveSettings();
     return cfg;
   });
-  return { protection:()=>inventory.protection(getConfig()), aiRunning:()=>!!active, sampleAI, stopObservation };
+  return { aiSnapshot:()=>current, protection:()=>inventory.protection(getConfig()), aiRunning:()=>!!active, sampleAI, stopObservation };
 };

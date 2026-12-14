@@ -345,5 +345,17 @@ const appsView = (() => {
       return run('moving',()=>window.dw.appRecycle(id,items.map(i=>i.token)));
     }
   };
-  return { render, open:()=>all || busy ? render() : refresh() };
+  async function index(){
+    if (!all && !busy) await refresh();
+    return (all||[]).filter(a=>!removed.has(a.id));
+  }
+  async function focusApp(app){
+    if (busy) return;
+    await switchTab('installed');
+    el('appQuery').value=app.name;
+    choose(all?.find(a=>a.id===app.id));
+    render();
+    el('appQuery').focus();
+  }
+  return { render,index,focusApp, open:()=>all || busy ? render() : refresh() };
 })();
