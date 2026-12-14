@@ -1,6 +1,6 @@
 {
   "name": "diskwarden",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "Reclaim disk space from Docker/WSL virtual disks and Windows junk, with a tray monitor.",
   "author": "志豪 (國立中央大學)",
   "license": "MIT",
@@ -66,7 +66,10 @@
       "!**/*.map"
     ],
     "extraResources": [
-      { "from": "native/target/release/diskwarden-native.exe", "to": "diskwarden-native.exe" }
+      {
+        "from": "native/target/release/diskwarden-native.exe",
+        "to": "diskwarden-native.exe"
+      }
     ],
     "win": {
       "target": [

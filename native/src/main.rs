@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
+mod developer;
 mod scan;
 
 fn dispatch(req: &Value) -> Option<Value> {
@@ -8,6 +9,8 @@ fn dispatch(req: &Value) -> Option<Value> {
     }
     match req["op"].as_str()? {
         "directory" => scan::directory(req),
+        "weights" => developer::weights(req),
+        "docker" => developer::docker(req),
         "hash" => scan::hash(req),
         "hello" => Some(json!(env!("CARGO_PKG_VERSION"))),
         _ => None,

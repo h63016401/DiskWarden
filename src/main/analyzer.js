@@ -203,8 +203,10 @@ async function analyze(root, opts = {}) {
 
         let kind = null;
         if (!inProject) {
-          if (e.name === 'target' && !siblingNames) siblingNames = new Set(entries.map((x) => x.name));
-          kind = projectKind(e.name, siblingNames || new Set());
+          if (e.name === 'target' && !siblingNames) siblingNames = new Set(entries.filter(x=>x.isFile() && !x.isSymbolicLink()).map(x => x.name));
+          const expected=projectKind(e.name,siblingNames || new Set());
+          // An unrecognized native classification must not create a removal target.
+          kind=e.project===undefined || e.project===expected ? expected : null;
         }
 
         const evidence=kind?{newest:0}:inProject;

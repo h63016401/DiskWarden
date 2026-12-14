@@ -57,7 +57,7 @@ async function entries(w,dir){
   const result=await w?.request('directory',{path:dir});
   if(result?.blocked) throw Error('directory redirected');
   if(!Array.isArray(result)) return fs.promises.readdir(dir,{withFileTypes:true});
-  return result.map(({name,flags,info})=>{
+  return result.map(({name,flags,info,project})=>{
     if(!name || name==='.' || name==='..' || /[\\/:]/.test(name) || !Number.isInteger(flags)) throw Error('invalid entry');
     let nativeStat;
     if(info){
@@ -67,7 +67,7 @@ async function entries(w,dir){
         nativeStat={size,blocks:allocated/512,mtimeMs,nlink:BigInt(nlink),dev,ino,isFile:()=>true};
       }
     }
-    return {name,nativeStat,isSymbolicLink:()=>!!(flags&0x400),isDirectory:()=>!!(flags&16),isFile:()=>!(flags&16)};
+    return {name,nativeStat,project,isSymbolicLink:()=>!!(flags&0x400),isDirectory:()=>!!(flags&16),isFile:()=>!(flags&16)};
   });
 }
 module.exports={exe,worker,once,entries};

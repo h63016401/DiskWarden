@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const {createHash}=require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const native=require('./native');
 const {probe}=require('./windows-probes');
 const scannedFiles=require('./scanned-files');
 const { run, docker, parseDockerSize, expand, bytes } = require('./util');
@@ -38,13 +39,19 @@ async function scanDocker() {
   // Build cache — always safe: it is regenerated on the next build.
   const bc = await docker(['system', 'df', '--format', '{{json .}}']);
   if (bc && !bc.failed) {
-    for (const line of bc.stdout.split('\n').filter(Boolean)) {
+    const rows=[];
+    for(const line of bc.stdout.split('\n').filter(Boolean)){
+      try{const row=JSON.parse(line);if(row?.Type) rows.push(row);}catch{/* malformed row */}
+    }
+    const usage=await native.once('docker',{rows:rows.map(row=>[row.Size,row.Reclaimable])});
+    for(const [i,row] of rows.entries()){
       try {
-        const row = JSON.parse(line);
-        const reclaim = parseDockerSize(row.Reclaimable);
-        const size = parseDockerSize(row.Size);
+        const pair=usage?.[i];
+        const valid=Array.isArray(pair) && pair.length===2 && pair.every(n=>Number.isSafeInteger(n)&&n>=0) && pair[1]<=pair[0];
+        const reclaim=valid?pair[1]:parseDockerSize(row.Reclaimable);
+        const size=valid?pair[0]:parseDockerSize(row.Size);
         if (row.Type === 'Build Cache') {
-          const cache=cacheUsage(row);
+          const cache=valid?{total:size,reclaimable:reclaim}:cacheUsage(row);
           stats.buildCache = cache.total;
           stats.buildCacheReclaimable = cache.reclaimable;
           if (cache.reclaimable > 0) {

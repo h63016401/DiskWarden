@@ -36,6 +36,7 @@ pub fn local(s: &str) -> Option<&Path> {
 struct Entry {
     name: String,
     flags: u32,
+    project: Option<&'static str>,
     info: Option<(u64, u64, u64, u32, String)>,
 }
 
@@ -100,9 +101,25 @@ pub fn directory(req: &Value) -> Option<Value> {
         } else {
             None
         };
-        rows.push(Entry { name, flags, info });
+        rows.push(Entry {
+            name,
+            flags,
+            info,
+            project: None,
+        });
         if rows.len() > 100000 {
             return None;
+        }
+    }
+    let cargo = rows
+        .iter()
+        .any(|e| e.name == "Cargo.toml" && e.flags & (0x10 | REPARSE) == 0);
+    let pom = rows
+        .iter()
+        .any(|e| e.name == "pom.xml" && e.flags & (0x10 | REPARSE) == 0);
+    for e in &mut rows {
+        if e.flags & (0x10 | REPARSE) == 0x10 {
+            e.project = crate::developer::project(&e.name, cargo, pom);
         }
     }
     serde_json::to_value(rows).ok()

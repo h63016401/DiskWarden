@@ -72,3 +72,16 @@ test('unknown operations fail closed and an already cancelled walk stops immedia
   const result=await analyze(root,{cancel:{cancelled:true}});
   assert.ok(result.stats.cancelled);
 });
+test('native diagnostics count weight ownership, verify project markers and clamp reclaimable limits',async t=>{
+  const {root,write}=await fixture(t);
+  await write('target/sub/dep','x');
+  const kind=async()=> (await native.once('directory',{path:root})).find(r=>r.name==='target').project;
+  assert.equal(await kind(),null);
+  await write('Cargo.toml','[package]');
+  assert.equal(await kind(),'rust');
+  assert.equal((await analyze(root)).projects[0].kind,'rust');
+  const weights=await native.once('weights',{versions:[[['one',15],['two',8]],[['two',8]]]});
+  assert.deepEqual(weights,{rows:[[23,8],[8,8]],shared:8});
+  assert.deepEqual(await native.once('docker',{rows:[['2GB','1GiB (54%)'],['5MB','7MB']]}),
+    [[2e9,1073741824],[5e6,5e6]]);
+});

@@ -1,4 +1,5 @@
 'use strict';
+const native=require('./native');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -69,10 +70,20 @@ function createIndex(tool, root) {
         if (!b) v.incomplete=true;
         else v.files.set(b.id,b.size);
       }
-      for (const id of v.files.keys()) counts.set(id,(counts.get(id)||0)+1);
     }
+    const rowsById=[...versions.values()];
+    let summary=versions.size && rowsById.reduce((n,v)=>n+v.files.size,0)<=50000
+      ? await native.once('weights',{versions:rowsById.map(v=>[...v.files])}):null;
+    const valid=n=>Number.isSafeInteger(n) && n>=0;
+    if(!Array.isArray(summary?.rows)||summary.rows.length!==versions.size||!valid(summary.shared)||
+      !summary.rows.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(valid)&&pair[0]>=pair[1])) summary=null;
+    if(!summary) for(const v of versions.values()) for(const id of v.files.keys()) counts.set(id,(counts.get(id)||0)+1);
     const shared = new Map();
-    const rows = Array.from(versions.values(),v=>{
+    const rows = rowsById.map((v,i)=>{
+      if(summary){
+        const [total,common]=summary.rows[i];
+        return {name:v.name,total,common,incomplete:v.incomplete};
+      }
       let total=0, common=0;
       for (const [id,size] of v.files) {
         total+=size;
@@ -109,7 +120,7 @@ function createIndex(tool, root) {
     }
     return { versions:rows.slice(0,100), versionCount:rows.length,
       usage:rows.length?{groups:[...groups.values()],uncertain}:null,
-      sharedBytes:[...shared.values()].reduce((a,b)=>a+b,0) };
+      sharedBytes:summary?.shared??[...shared.values()].reduce((a,b)=>a+b,0) };
   }
   return {link,file,results};
 }
