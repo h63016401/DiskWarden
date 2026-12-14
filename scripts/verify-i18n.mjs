@@ -96,11 +96,20 @@ console.log(`default language setting : ${settingsLang}`);
 
 await evaluate(`document.querySelector('[data-view="overview"]').click()`);
 await wait(600);
+const system = await evaluate(SNAPSHOT);
+const resolved = await evaluate('window.dw.getSettings().then(s=>s.resolvedLang)');
+console.log(`system locale resolved to: ${system.lang}`);
+if (settingsLang !== 'system' || !['en','zh-TW'].includes(resolved) || resolved !== system.lang)
+  problems.push('initial language does not match the resolved system locale');
+if (system.texts.some(looksLikeKey)) problems.push('raw keys in default view');
+
+// Exercise the same Chinese → English → Chinese transitions on every host.
+await evaluate(`document.querySelector('[data-view="settings"]').click()`);
+await setLang('zh-TW');
+await evaluate(`document.querySelector('[data-view="overview"]').click()`);
 const zh = await evaluate(SNAPSHOT);
-console.log(`system locale resolved to: ${zh.lang}`);
-const zhKeys = zh.texts.filter(looksLikeKey);
-if (zhKeys.length) problems.push(`raw keys in default view: ${zhKeys.join(', ')}`);
-if (!zh.texts.some(hasCJK)) problems.push('default view has no Chinese text although system locale is zh-TW');
+if (zh.lang !== 'zh-TW' || !zh.texts.some(hasCJK) || zh.texts.some(looksLikeKey))
+  problems.push('failed to render Traditional Chinese');
 
 // --- switch to English ------------------------------------------------------
 await evaluate(`document.querySelector('[data-view="settings"]').click()`);
@@ -116,6 +125,7 @@ await wait(600);
 const en = await evaluate(SNAPSHOT);
 console.log(`after switching to en    : ${en.lang}`);
 
+if (en.lang !== 'en') problems.push('failed to switch to English');
 const enKeys = en.texts.filter(looksLikeKey);
 if (enKeys.length) problems.push(`raw keys after switching to en: ${enKeys.join(', ')}`);
 
@@ -157,6 +167,7 @@ if (!zhRows.some(hasCJK)) problems.push('item rows did not return to Chinese');
 await evaluate(`document.querySelector('[data-view="settings"]').click()`);
 await wait(300);
 await setLang('system');
+if ((await evaluate(SNAPSHOT)).lang !== resolved) problems.push('system language not restored');
 
 console.log('');
 if (problems.length) {

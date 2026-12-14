@@ -85,20 +85,27 @@ check('no raw keys in item names', !dev.names.some((n) => /^item\./.test(n)));
 
 // --- docker per image --------------------------------------------------------
 console.log('\ndocker images:');
+// A fresh Windows runner can have Docker installed with no unused images.
+// Verify real image rows when present and always exercise two known rows.
 const dock = await ev(`(() => {
-  const names = [...document.querySelectorAll('#list .r-name')].map((e) => e.textContent.trim());
-  const dets = [...document.querySelectorAll('#list .r-det')].map((e) => e.textContent.trim());
-  const off = [...document.querySelectorAll('#cards .c-s')].some((e) => /not running|未執行/.test(e.textContent));
-  return { names, dets, off };
+  const original=state.scan;
+  const read=()=>[...document.querySelectorAll('#list [data-id^="docker.image:"] .r-det')].map(e=>e.textContent);
+  const expected=original.items.filter(i=>i.id.startsWith('docker.image:')).length;
+  const rows=read();
+  const aggregate=!!document.querySelector('#list [data-id="docker.images.unused"]');
+  const items=['123456789abc','abcdef012345'].map(id=>({
+    id:'docker.image:'+id, name:'sample:'+id, group:'docker', risk:'review', size:1048576,
+    detailKey:'item.docker.image.d',detailVars:{id,created:'today',shared:'1MB'}
+  }));
+  try {
+    applyScan({...original,items});
+    return {expected,rows,aggregate,sample:read()};
+  } finally {applyScan(original);}
 })()`);
-if (dock.off) {
-  skip('per-image rows', 'Docker is not running');
-} else {
-  const imageRows = dock.dets.filter((d) => /shared with other images|與其他映像共用/.test(d));
-  check('unused images listed one per row', imageRows.length > 0, `${imageRows.length} images`);
-  check('no aggregate "unused images" row when per-image rows exist',
-    !dock.names.some((n) => /^Unused images$|^未使用的映像$/.test(n)));
-}
+const translated=s=>/shared with other images|與其他映像共用/.test(s);
+check('unused images listed one per row',dock.rows.length===dock.expected && dock.rows.every(translated),`${dock.expected} live images`);
+check('unused image descriptions render on an empty host',dock.sample.length===2 && dock.sample.every(translated));
+check('no aggregate unused images row when per-image rows exist',!dock.expected || !dock.aggregate);
 
 // --- what's inside a virtual disk -------------------------------------------
 console.log('\nvirtual disk inside:');

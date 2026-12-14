@@ -135,17 +135,34 @@ const fmt = await ev(`(() => {
 })()`);
 check('clock formats seconds and minutes', JSON.stringify(fmt) === JSON.stringify(['45s', '2:05', '10:00']), fmt.join(' '));
 
-// The indeterminate bar must hide the solid fill, or it reads as "done".
-const bar = await ev(`(() => {
-  const b = document.getElementById('pBar');
-  b.classList.add('bar-indet');
-  const fillOpacity = getComputedStyle(document.getElementById('pFill')).opacity;
-  const hasSweep = getComputedStyle(b, '::after').animationName;
-  b.classList.remove('bar-indet');
-  return { fillOpacity, hasSweep };
-})()`);
-check('indeterminate bar hides the solid fill', bar.fillOpacity === '0', `opacity=${bar.fillOpacity}`);
-check('indeterminate bar animates', bar.hasSweep && bar.hasSweep !== 'none', bar.hasSweep);
+// Windows runners can start with reduced motion enabled. Check both modes
+// deterministically in the isolated renderer and restore the original media.
+try {
+  for (const mode of ['no-preference', 'reduce']) {
+    await send('Emulation.setEmulatedMedia', {
+      features: [{name:'prefers-reduced-motion', value:mode}],
+    });
+    const bar = await ev(`(() => {
+      const b = document.getElementById('pBar');
+      b.classList.add('bar-indet');
+      const indicator = getComputedStyle(b, '::after');
+      const state = {
+        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        fillOpacity: getComputedStyle(document.getElementById('pFill')).opacity,
+        animation: indicator.animationName,
+        visible: indicator.content !== 'none' && parseFloat(indicator.opacity) > 0,
+      };
+      b.classList.remove('bar-indet');
+      return state;
+    })()`);
+    check(`motion preference applied (${mode})`, bar.reduced === (mode==='reduce'));
+    check(`indeterminate bar hides the solid fill (${mode})`, bar.fillOpacity === '0');
+    check(`indeterminate bar remains visible (${mode})`, bar.visible);
+    check(`progress animation (${mode})`, bar.animation === (mode==='reduce'?'none':'sweep'), bar.animation);
+  }
+} finally {
+  await send('Emulation.setEmulatedMedia', {features:[]});
+}
 
 // Every compaction step key must render in the active language.
 const strings = await ev(`(() => {
