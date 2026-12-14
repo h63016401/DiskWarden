@@ -336,3 +336,14 @@ button.source-grid>.glyph{justify-self:end;width:15px}
 .cloud-bar span:nth-child(3),.cloud-legend span:nth-child(3):before{background:var(--chart2)}
 .cloud-legend b{color:var(--ink)}
 #watchBody [role=status]{color:var(--warn)}
+
+.dev-tools{padding:18px var(--pad);margin-bottom:var(--gap);font-size:14px}
+.dev-tools p{color:var(--dim);margin:6px 0;font-size:13px}
+.dev-tools p+.section-heading{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.dev-tools select,#projectFilters select{background:var(--s2);border:1px solid var(--line2);border-radius:8px;padding:6px 12px}
+#projectFilters{display:flex;gap:8px;padding:8px 14px;font-size:13px}
+#softwareList{max-height:318px;overflow:auto}
+#softwareStatus{color:var(--teal);line-height:2}
+.software-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,40%) max-content;gap:16px;align-items:center;border-top:1px solid var(--line);padding:12px 4px;overflow-wrap:anywhere}
+.software-row small{color:var(--dim);display:block;margin-top:3px}
+.software-row span b{color:var(--teal)}

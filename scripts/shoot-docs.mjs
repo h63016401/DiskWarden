@@ -153,6 +153,11 @@ function demo(data) {
     appLocks: async () => ({holders:[{name:'Preview',pid:4820}],checked:148,dir:data.leftovers[0].dir}),
     appRecovery: async () => ({days:14,records:data.records}),
     appUninstall: async () => ({ installed:false, items:data.leftovers }),
+    softwareUpdates:async()=>({status:'ready',items:[
+      {name:'Git',id:'Git.Git',current:'2.51.0',available:'2.52.0'},
+      {name:'Node.js LTS',id:'OpenJS.NodeJS.LTS',current:'22.18.0',available:'22.19.0'},
+      {name:'Visual Studio Code',id:'Microsoft.VisualStudioCode',current:'1.103.0',available:'1.104.0'},
+    ]}),
     storageWatch: async action=>action==='cloud'?data.clouds:data.folders, onFolders:noop,
     growth: async () => data.growth, onGrowth: noop,
     cleanHistory: async () => data.history, historySeries: async () => data.series,
@@ -178,10 +183,13 @@ async function capture(language, theme, subdir) {
   const data = {
     version, catalogues: i18n.CATALOGUES, settings: { languages: i18n.LANGUAGES, language, resolvedLang: language,
       theme, resolvedTheme: theme, notificationsEnabled: true, sampleMinutes: 30, notifyBuildCacheGB: 20,
-      notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
+      dockerRetention:'week', notifyFreePercent: 15, notifyGrowthGB: 2, watchAI: true, recentRoots: [tree.path] },
     suggestions: insights.recommendations(ai, when), growth: { increases, compared: 16, limit: gb(2) },
     folders, clouds, apps, leftovers, records, demoIcons, history, series, ai, scan: { forecast:series.forecast, items, drive, when, docker: { available: true, stats: { running: 4 } } },
-    analysis: { ok: true, root: tree, dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
+    analysis: { ok: true, root: tree, projects:[
+      ['Atlas','node','node_modules',4.7],['Notebooks','python','.venv',2.8],['Website','web','.next',1.5],['Viewer','rust','target',1.2]
+    ].map(([name,kind,leaf,n],i)=>({path:path.win32.join(tree.path,name,leaf),project:path.win32.join(tree.path,name),kind,
+      size:gb(n),mtime:Date.now()-(42+i*14)*day})), dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
     duplicates: { ok: true, groups, wasted: groups.reduce((n, g) => n + g.size, 0) },
   };
   await win.loadURL('about:blank');
@@ -218,6 +226,8 @@ async function capture(language, theme, subdir) {
   } else {
     await shot('treemap', "$('mapTree').click()", 'rect.sun-seg');
     await shot('duplicates', "DWAnalyze.switchTab('dupes'); $('btnFindDupes').click()", '#anDupes .an-dup-group');
+    await shot('projects',"DWAnalyze.switchTab('projects')", '#anProjects .an-row');
+    await shot('developer',"selectView('dev'); $('checkSoftware').click()", '.software-row');
     await shot('windows', "selectView('windows')", '[data-id="win.update"]');
     await shot('docker', "selectView('docker')", '[data-id="vhdx:demo"]');
     await shot('confirm', `document.querySelector('[data-id="vhdx:demo"]').click(); $('btnClean').click()`, '#confirm');

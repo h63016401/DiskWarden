@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('dw', {
   copyText: (s) => ipcRenderer.invoke('clipboard:copy', s),
   openUrl: (url) => ipcRenderer.invoke('shell:openUrl', url),
   vhdxInside: (id) => ipcRenderer.invoke('vhdx:inside', id),
+  softwareUpdates: id=>ipcRenderer.invoke('dev:updates',id),
   storageWatch: (action,index) => ipcRenderer.invoke('storage:watch',action,index),
   onFolders: (callback) => ipcRenderer.on('folders:changed',(_event,rows)=>callback(rows)),
   historySeries: () => ipcRenderer.invoke('history:series'),

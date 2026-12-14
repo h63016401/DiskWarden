@@ -254,6 +254,7 @@ function renderHead() {
 
 function renderAll() {
   desktop.render();
+  developerView.render();
   appsView.render();
   aiView.render();
   renderHead();
@@ -414,6 +415,7 @@ async function startClean() {
   const total = chosen.reduce((a, b) => a + b.size, 0);
 
   let warn = '';
+  if (chosen.some(i=>i.id==='docker.buildcache')) warn+=`<div class="c-warn">${esc(developerView.policyText())}</div>`;
   if (dangerous.length) {
     warn += `<div class="c-warn"><b>${esc(t('dlg.irreversible'))}</b><ul>${dangerous
       .map((d) => `<li>${esc(itemName(d))} — ${esc(itemDetail(d))}</li>`)
@@ -827,6 +829,7 @@ $('setSched').addEventListener('change', async (e) => {
   window.DW = { t, bytes, esc, showBanner, hideBanner, confirmDialog, setLive, lang: () => state.lang };
 
   desktop.wire();
+  developerView.wire();
   aiView.wire();
   await loadSettings();
   $('btnRescan').textContent = t('btn.rescan');

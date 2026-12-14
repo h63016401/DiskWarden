@@ -102,6 +102,20 @@
           <div id="sources"></div>
         </div>
       </div>
+      <section class="surface dev-tools" id="dockerTools" hidden>
+        <label class="section-heading"><strong data-i18n="devtools.retention"></strong>
+          <select id="retention"><option value="all" data-i18n="devtools.all"></option><option value="week" data-i18n="devtools.week"></option><option value="month" data-i18n="devtools.month"></option><option value="keep" data-i18n="devtools.keep"></option></select>
+        </label><p data-i18n="devtools.estimate"></p>
+      </section>
+      <section class="surface dev-tools" id="developerTools" hidden>
+        <div class="section-heading"><h2 data-i18n="devtools.manage"></h2>
+          <button class="btn ghost small" id="manageProjects" data-i18n="devtools.pick"></button>
+        </div><p data-i18n="devtools.hint"></p>
+        <div class="section-heading"><h2 data-i18n="devtools.updates"></h2>
+          <button class="btn small" id="checkSoftware" data-i18n="devtools.check"></button>
+        </div><p data-i18n="devtools.info"></p>
+        <span role="status" id="softwareStatus"></span><div id="softwareList"></div>
+      </section>
       <div id="reviewList" hidden>
         <div class="cards" id="cards"></div>
         <div class="section-heading"><h2 data-i18n="summary.review"></h2><button class="btn" id="btnClean" disabled></button></div>
@@ -291,6 +305,10 @@
               <span class="sp"></span>
               <button class="btn small danger" id="btnProjRemove" disabled data-i18n="an.proj.remove"></button>
             </div>
+            <div id="projectFilters">
+              <select id="projectType" data-i18n-title="devtools.type"></select>
+              <select id="projectAge" data-i18n-title="devtools.age"></select>
+            </div>
             <div class="an-list" id="anProjects"></div>
           </div>
           <div class="an-pane" id="anPane-changes">
@@ -423,6 +441,7 @@
   <h2 id="drawerTitle"></h2><button id="drawerClose" class="btn ghost icon-only" data-i18n-title="btn.done">×</button></div>
   <div id="drawerBody"></div>
 </dialog>
+<script src="developer.js"></script>
 <script src="watch.js"></script>
 <script src="desktop.js"></script>
 <script src="apps.js"></script>

@@ -332,17 +332,25 @@
   function paintProjects() {
     const list = $('anProjects');
     const stat = $('anProjStat');
-    if (!A.projects.length) {
+    const filter=(id,pairs)=>{
+      const el=$(id), value=el.value;
+      el.innerHTML=pairs.map(([k,name])=>`<option value="${esc(k)}">${esc(name)}</option>`).join('');
+      if (pairs.some(([k])=>k===value)) el.value=value;
+      return el.value;
+    };
+    const age=Number(filter('projectAge',[['0',t('devtools.age')],...[30,90,180].map(n=>[String(n),t('devtools.days',{n})])]));
+    const type=filter('projectType',[['',t('devtools.type')],...[...new Set(A.projects.map(p=>p.kind))].map(k=>[k,t('an.kind.'+k)])]);
+    const matches=A.projects.filter(p=>(!type || p.kind===type) && (!age || p.mtime && Date.now()-p.mtime>=age*86400000));
+    if (!matches.length) {
       list.innerHTML = `<div class="empty">${esc(t('an.proj.none'))}</div>`;
       stat.textContent = '';
       syncProj();
       return;
     }
-    const total = A.projects.reduce((a, b) => a + b.size, 0);
-    stat.textContent = t('an.proj.stat', { n: A.projects.length, size: bytes(total) });
-    const max = A.projects[0].size || 1;
-    list.innerHTML = A.projects
-      .slice(0, 150)
+    const total = matches.reduce((a, b) => a + b.size, 0);
+    stat.textContent = t('an.proj.stat', { n: matches.length, size: bytes(total) });
+    const max = matches[0].size || 1;
+    list.innerHTML = matches
       .map((p, i) => {
         const on = A.pickedProj.has(p.path);
         const age = ageText(p.mtime);
@@ -638,6 +646,7 @@
       flash(e.currentTarget);
     });
 
+    $('projectFilters').onchange=()=>{ A.pickedProj.clear(); paintProjects(); };
     $('btnProjRemove').addEventListener('click', removeProjects);
 
     $('btnFindDupes').addEventListener('click', async () => {

@@ -44,6 +44,7 @@ const DEFAULTS = {
   autoLaunch: true,
   startMinimized: true,
   sampleMinutes: 30,
+  dockerRetention: 'all',
   notifyBuildCacheGB: 20,
   notifyFreePercent: 15,
   notifyGrowthGB: 2,
@@ -81,7 +82,9 @@ function readJson(file, fallback) {
     return { ...fallback };
   }
 }
+const {policy,updateManager}=require('./developer-tools');
 let settings = readJson(SETTINGS_FILE, DEFAULTS);
+settings.dockerRetention=policy(settings.dockerRetention);
 settings.notifyGrowthGB = threshold(settings.notifyGrowthGB);
 const monitor = createMonitor({
   file: path.join(USER_DIR, 'growth.json'),
@@ -515,6 +518,16 @@ const vault=path.join(TEST_PROFILE || process.env.LOCALAPPDATA || USER_DIR,'Disk
 const { protection:aiProtection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
   settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE, monitor,
 });
+const software=updateManager({confirm:async item=>{
+  const answer=await dialog.showMessageBox(win,{type:'question',title:'WinGet',message:t('devtools.install'),
+    detail:item.name+'\n'+item.id+' · '+item.current+' → '+item.available+'\n\n'+t('devtools.warning'),
+    defaultId:0,cancelId:0,buttons:[t('devtools.cancel'),t('devtools.install')]});
+  return answer.response===1;
+}});
+registerFileAction('dev:updates',(event,id)=>{
+  if (TEST_PROFILE || event.sender!==win?.webContents) return {status:'failed'};
+  return software(id);
+});
 ipcMain.handle('growth:read', () => monitor.report());
 function protection() {
   const ai=aiProtection(),root=vault.toLowerCase();
@@ -564,7 +577,7 @@ registerFileAction('clean', async (_e, ids) => {
   const elevatedResults = [];
   let elevatedFreed = 0;
   try {
-    batch = await cleaner.runBatch(unprivileged, send);
+    batch = await cleaner.runBatch(unprivileged, send,settings.dockerRetention);
 
     if (elevated.length) {
       send({ phase: 'log', key: 'clean.uacPrompt' });
@@ -710,6 +723,7 @@ ipcMain.handle('settings:get', () => ({
 ipcMain.handle('settings:set', async (_e, patch) => {
   const allowed = Object.fromEntries(Object.entries(patch || {}).filter(([k]) =>
     Object.hasOwn(DEFAULTS,k) && k!=='recentRoots' && typeof patch[k]===typeof DEFAULTS[k]));
+  if (Object.hasOwn(allowed,'dockerRetention')) allowed.dockerRetention=policy(allowed.dockerRetention);
   settings = { ...settings, ...allowed };
   if (Object.hasOwn(allowed,'notifyGrowthGB')) settings.notifyGrowthGB=threshold(allowed.notifyGrowthGB);
   if (!settings.watchAI) stopObservation();
@@ -818,7 +832,7 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
 
     const protectedPath=protection();
     for (const f of res.largest) f.protected=protectedPath(f.path);
-    for (const p of res.projects) p.protected=protectedPath(p.path,true);
+    for (const p of res.projects) p.protected||=protectedPath(p.path,true);
     res.removable=new Map(res.largest.filter(f=>!f.protected).map(f=>[f.path,f]));
     lastAnalysis = res;
 
@@ -999,6 +1013,9 @@ registerFileAction('analyze:removeProjects', async (_e, paths) => {
     }
     try {
       if ((await fsp.realpath(p)).toLowerCase()!==path.resolve(p).toLowerCase()) throw Error('Directory changed');
+      const st=await fsp.lstat(p,{bigint:true});
+      if (!st.isDirectory() || st.isSymbolicLink() || rec.stamp!==[st.dev,st.ino,st.mtimeNs].join(':'))
+        throw Error('Directory changed');
       await fsp.rm(p, { recursive: true, force: true });
       // A file held open by a running process survives rm; report what is
       // actually gone rather than the number we hoped for.
@@ -1063,7 +1080,7 @@ if (process.argv.includes('--auto-clean')) {
       const scan = filterScan(await scanner.scanAll());
       const safe = scan.items.filter((i) => i.risk === 'safe' && !i.needsAdmin);
       if (safe.length) {
-        const r = await cleaner.runBatch(safe, () => {});
+        const r = await cleaner.runBatch(safe, () => {},settings.dockerRetention);
         summary = `freed ${bytes(r.freed)} from ${safe.length} item(s)`;
         // Same shape the sampler writes ({free, at}), so the trend line picks
         // an auto-clean up like any other sample.

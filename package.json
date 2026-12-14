@@ -1,6 +1,6 @@
 {
   "name": "diskwarden",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Reclaim disk space from Docker/WSL virtual disks and Windows junk, with a tray monitor.",
   "author": "志豪 (國立中央大學)",
   "license": "MIT",
@@ -34,7 +34,7 @@
     "shoot:light": "electron scripts/shoot-docs.mjs --light",
     "verify:compact-ui": "node scripts/with-app.cjs 9666 scripts/verify-compact-ui.mjs",
     "verify:apps": "node --test scripts/verify-apps.cjs",
-    "verify:docker": "node --test scripts/verify-docker.cjs"
+    "verify:docker": "node --test scripts/verify-docker.cjs scripts/verify-developer.cjs"
   },
   "devDependencies": {
     "electron": "^43.4.1",

@@ -161,6 +161,7 @@ async function analyze(root, opts = {}) {
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true });
     } catch {
+      if(inProject) inProject.partial=true;
       return; // permission denied, vanished, locked
     }
     dirs += 1;
@@ -173,6 +174,7 @@ async function analyze(root, opts = {}) {
       if (cancel.cancelled) return;
       const full = path.join(dir, e.name);
 
+      if (inProject && e.name==='.git') inProject.repository=true;
       if (e.isSymbolicLink()) continue; // never follow: junction loops are real
 
       if (e.isDirectory()) {
@@ -185,24 +187,30 @@ async function analyze(root, opts = {}) {
           kind = projectKind(e.name, siblingNames || new Set());
         }
 
-        await walk(full, child, inProject || Boolean(kind));
+        const evidence=kind?{newest:0}:inProject;
+        await walk(full, child, evidence);
         node.size += child.size;
         node.files += child.files;
         // Empty directories carry no information for a size report.
         if (child.size > 0) node.children.push(child);
 
         if (kind && child.size > 0) {
-          let mtime = 0;
+          let stamp='',mtime=evidence.newest;
           try {
-            mtime = (await fsp.stat(full)).mtimeMs;
-          } catch { /* fine: shown as unknown age */ }
-          projects.push({ path: full, project: dir, kind, size: child.size, files: child.files, mtime });
+            const st=await fsp.lstat(full,{bigint:true});
+            if (st.isDirectory() && !st.isSymbolicLink()) stamp=[st.dev,st.ino,st.mtimeNs].join(':');
+            mtime=Math.max(mtime,Number(st.mtimeMs));
+          } catch { evidence.partial=true; }
+          projects.push({ path: full, project: dir, kind, size: child.size, files: child.files, mtime, stamp,
+            protected:!stamp || !!evidence.partial || !!evidence.repository });
         }
       } else if (e.isFile()) {
         let st;
         try {
           st = await fsp.stat(full);
+          if (inProject) inProject.newest=Math.max(inProject.newest,st.mtimeMs);
         } catch {
+          if (inProject) inProject.partial=true;
           continue;
         }
         const sz = st.size;

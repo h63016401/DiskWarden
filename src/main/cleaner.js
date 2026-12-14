@@ -98,13 +98,14 @@ const DIR_ACTIONS = Object.fromEntries(
  * @param {function} log emits progress keys to the renderer
  * @returns {{freed:number, noteKey:string, noteVars?:object, ok:boolean}}
  */
-async function runItem(item, log) {
+async function runItem(item, log, retention) {
   const id = item.id;
 
   // ---- Docker -------------------------------------------------------------
   if (id === 'docker.buildcache') {
-    const r = await docker(['builder', 'prune', '-a', '-f'], { timeout: 900000 });
-    return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker builder prune -a' };
+    const args=require('./developer-tools').pruneArgs(retention);
+    const r = await docker(args, { timeout: 900000 });
+    return { ok: Boolean(r && !r.failed), freed: reclaimedFrom(r), note: 'docker '+args.join(' ') };
   }
 
   if (id === 'docker.images.unused') {
@@ -188,14 +189,14 @@ function reclaimedFrom(r) {
 
 /** Run a batch, reporting progress per item. Progress carries the item id so
  *  the renderer can name it in the current language. */
-async function runBatch(items, onProgress) {
+async function runBatch(items, onProgress, retention) {
   const results = [];
   let done = 0;
   for (const it of items) {
     onProgress?.({ phase: 'item', id: it.id, done, total: items.length });
     let res;
     try {
-      res = await runItem(it, () => {});
+      res = await runItem(it, () => {}, retention);
     } catch (e) {
       res = { ok: false, freed: 0, noteKey: 'log.error', noteVars: { msg: e.message } };
     }
