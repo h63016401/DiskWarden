@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+pub mod analysis;
 pub mod apps;
 pub mod developer;
 pub mod scan;

@@ -892,7 +892,7 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
   analysisCancel = cancel;
 
   const send = (p) => {
-    if (!win || win.isDestroyed()) return;
+    if (cancel.cancelled || analysisCancel!==cancel || !win || win.isDestroyed()) return;
     win.webContents.send('analyze:progress', p);
   };
 
@@ -909,7 +909,7 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
 
     const protectedPath=protection();
     if(await volumeId(root)!==volume || cancel.cancelled) return {ok:false,cancelled:true};
-    for (const f of res.largest) f.protected=!f.stamp || f.linked || protectedPath(f.path);
+    for (const f of res.largest) f.protected=f.protected||!f.stamp || f.linked || protectedPath(f.path);
     for (const p of res.projects) p.protected||=protectedPath(p.path,true);
     res.removable=new Map(res.largest.filter(f=>!f.protected).map(f=>[f.path,f]));
     res.history=analysisHistory(SNAPSHOT_DIR,root,volume);

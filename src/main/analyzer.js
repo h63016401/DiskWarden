@@ -127,6 +127,16 @@ async function analyze(root, opts = {}) {
   const cancel = opts.cancel || new Cancel();
   const onProgress = opts.onProgress;
 
+  if(opts.native!==false && !opts.legacy && !cancel.cancelled){
+    const engine=require('./native-analysis');
+    const start=Date.now();
+    const resolved=path.resolve(root);
+    if(cancel.paused) await cancel.ready();
+    if(!cancel.cancelled){
+      const result=await engine.walk(resolved,topN,cancel,onProgress);
+      if(result)return engine.hydrate(result,resolved,fileStamp,projectKind,EXT_TO_KIND,cancel,start);
+    }
+  }
   // Electron patches fs so a .asar archive behaves like a directory — and in
   // that mode stat() reports its size as ZERO. Measured: app.asar came back as
   // 0 bytes with the shim and 167,458 without it. Every Electron app on the
