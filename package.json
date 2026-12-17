@@ -10,6 +10,8 @@
     "prepare-build": "node scripts/prepare-build.mjs",
     "start": "electron .",
     "dev": "electron . --dev",
+    "preview:build": "npm run icons && node scripts/prepare-preview.cjs && cargo build --release --locked --manifest-path desktop/Cargo.toml",
+    "preview:verify": "node scripts/verify-preview.cjs",
     "native": "cargo build --release --locked --manifest-path native/Cargo.toml",
     "verify:native": "cargo test --locked --manifest-path native/Cargo.toml && node --test scripts/verify-native.cjs",
     "dist": "npm run native && npm run icons && npm run prepare-build && electron-builder --win --x64 --publish never",

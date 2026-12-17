@@ -1093,7 +1093,7 @@ registerFileAction('analyze:trash', async (_e, paths) => {
 });
 
 const projectReview=require('./project-review').createReview({
-  current:()=>analysisCancel||busy||activeWrites>1?null:lastAnalysis,
+  current:()=>analysisCancel||activeWrites>1?null:lastAnalysis,
   protectedPath:p=>protection()(p,true),
 });
 registerFileAction('analyze:removeProjects',async(event,action,value)=>{
@@ -1101,6 +1101,7 @@ registerFileAction('analyze:removeProjects',async(event,action,value)=>{
   if(action==='cancel') {projectReview.cancel();return {};}
   if(action==='review') return projectReview.prepare(value);
   if(action!=='execute'||TEST_PROFILE) return {reason:'protected'};
+  if(busy||analysisCancel||activeWrites>1) return {reason:'busy'};
   const analysis=lastAnalysis;
   const result=await projectReview.execute(value);
   if(result.results){

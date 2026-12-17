@@ -238,20 +238,6 @@ check('breadcrumb bar has reveal/copy for the focus', panes.crumbActs === 2);
 check('reveal button has a translated tooltip', panes.revealTitle.length > 0 && !/^an\./.test(panes.revealTitle), panes.revealTitle);
 check('recent roots painted', panes.recentShown && panes.recentChips > 0, `${panes.recentChips} chips`);
 
-// Tick one project folder and make sure the button wakes up with a total —
-// but never click it: this test must not delete the repo's node_modules.
-const tick = await ev(`(() => {
-  const row = document.querySelector('#anProjects .an-row');
-  row.click();
-  const b = document.getElementById('btnProjRemove');
-  const out = { disabled: b.disabled, label: b.textContent };
-  row.click(); // untick
-  out.after = b.disabled;
-  return out;
-})()`);
-check('ticking a project folder enables delete with a size', !tick.disabled && /\d/.test(tick.label), tick.label);
-check('unticking disables it again', tick.after === true);
-
 // Copy via the row action must not drill into the folder.
 const copy = await ev(`(async () => {
   const before = document.querySelectorAll('#anCrumbs .crumb').length;
@@ -305,6 +291,31 @@ const scope=await ev(`(async()=>{
   return focused && document.querySelector('[data-antab=files]').hidden && !!document.querySelector('#anFolders .an-row');
 })()`);
 check('Branch rescan preserves navigation and recalled snapshots are read only',scope);
+
+// Use synthetic project folders. The repository itself can contain links
+// or a VCS marker that correctly makes a real build folder read-only.
+const fixture=JSON.stringify(process.env.DW_TEST_PROFILE+'/project-example');
+const tick = await ev(`(async () => {
+  await DWAnalyze.runScan(${fixture});
+  DWAnalyze.switchTab('projects');
+  const rows=[...document.querySelectorAll('#anProjects .an-row')];
+  const b=document.getElementById('btnProjRemove');
+  const guarded=rows.find(el=>!el.querySelector('.chk'));
+  const row=rows.find(el=>el.querySelector('.chk'));
+  guarded.click();
+  const protectedKept=b.disabled;
+  row.click();
+  const selected=!b.disabled && /[0-9]/.test(b.textContent);
+  b.click();
+  for(let i=0;i<100 && document.getElementById('confirm').hidden;i++)await new Promise(r=>setTimeout(r,40));
+  const reviewed=!document.getElementById('confirm').hidden;
+  if(!reviewed) return {reviewed};
+  document.getElementById('cNo').click();
+  await new Promise(r=>setTimeout(r,150));
+  document.querySelector('#anProjects .chk').closest('.an-row').click();
+  return {protectedKept,selected,reviewed,after:b.disabled};
+})()`);
+check('Project review rejects repositories and cancellation does not remove a project',Object.values(tick).every(Boolean),JSON.stringify(tick));
 
 // --- trend ------------------------------------------------------------------
 console.log('\ntrend chart:');

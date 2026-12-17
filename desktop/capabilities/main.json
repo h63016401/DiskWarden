@@ -1,0 +1,19 @@
+{
+  "identifier": "main-only",
+  "description": "Only the local analyzer window receives read-only analysis commands.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-choose",
+    "allow-drives",
+    "allow-start",
+    "allow-control",
+    "allow-tree",
+    "allow-duplicates",
+    "allow-initial",
+    "allow-reveal",
+    "allow-ready",
+    "allow-to-tray"
+  ]
+}

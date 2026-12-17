@@ -60,6 +60,12 @@ async function waitForCdp(timeoutMs = 60000) {
     }]));
   }
   if (path.basename(script)==='verify-analyze.mjs') {
+    const fixture=path.join(profile,'project-example');
+    for(const name of ['node_modules/sample/package.json','.venv/.git/config']){
+      const p=path.join(fixture,name);
+      fs.mkdirSync(path.dirname(p),{recursive:true});
+      fs.writeFileSync(p,'{}');
+    }
     const at=Date.now()-86400000;
     fs.writeFileSync(path.join(profile,'history.json'),JSON.stringify([{at,free:1024},{at:at+3600000,free:2048}]));
   }

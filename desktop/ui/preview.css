@@ -1,0 +1,23 @@
+.preview{height:100vh;display:grid;grid-template-rows:62px minmax(0,1fr) 37px}
+.toolbar,footer{display:flex;align-items:center;padding:0 22px;background:var(--side);gap:10px}
+.toolbar{border-bottom:1px solid var(--line)}
+.toolbar strong{font-size:18px;letter-spacing:-.4px}
+.build{color:var(--dim);font-size:13px}
+.mode{color:var(--teal);border-left:1px solid var(--line2);padding-left:14px;margin-left:5px;font-size:13px}
+footer{border-top:1px solid var(--line);font-size:12px;color:var(--dim);justify-content:space-between}
+#engine:before{content:"";display:inline-block;width:7px;height:7px;background:var(--teal);border-radius:50%;margin-right:8px}
+#btnProjRemove,#anSelbar,.an-empty{display:none!important}
+#view-analyze:has(#anGrid:not([hidden]))+#welcome,#view-analyze:has(#anLive:not([hidden]))+#welcome,
+#view-analyze:has(#anGrid[hidden]):has(#anLive[hidden]) .head{display:none}
+#welcome{min-height:clamp(360px,65vh,680px);display:flex;align-items:center;justify-content:center;gap:60px}
+#welcome h2{font-size:29px;font-weight:650;letter-spacing:-.6px}
+#welcome p{line-height:1.75;color:var(--dim);max-width:390px;margin:14px 0 23px}
+#welcome .btn{margin-right:8px}
+.radial{width:200px;aspect-ratio:1;position:relative;transform:rotate(-24deg);border-radius:50%;background:conic-gradient(var(--chart0) 0deg 65deg,transparent 65deg 68deg,var(--chart1) 68deg 143deg,transparent 143deg 146deg,var(--chart2) 146deg 202deg, transparent 202deg 205deg,var(--chart3) 205deg 292deg,transparent 292deg 295deg,var(--line2) 295deg 358deg,transparent 358deg);mask:radial-gradient(circle,transparent 0 29%,#000 29.6% 48%,transparent 48.6% 51%,#000 51.6% 69%,transparent 70%)}
+.radial:before{position:absolute;content:"";inset:0;border-radius:50%;background:repeating-conic-gradient(transparent 0deg 28deg,var(--canvas) 28deg 30deg);mask:radial-gradient(circle,transparent 0 49%,#000 50%)}
+#view-analyze .an-grid{height:clamp(365px,calc(100vh - 325px),920px)}
+#view-analyze .an-side,#view-analyze .an-chart{min-width:0}
+#view-analyze .an-tabs{overflow-x:auto}
+@media(prefers-reduced-motion:no-preference){html:not([data-motion=reduce]) .radial{animation:previewIn .5s ease-out both}}
+@keyframes previewIn{from{opacity:0;transform:rotate(-45deg) scale(.9)}to{opacity:1;transform:rotate(-24deg) scale(1)}}
+@media(max-width:990px){.toolbar{gap:6px}.mode{padding-left:8px}#welcome{gap:32px}}

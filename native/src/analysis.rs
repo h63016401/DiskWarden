@@ -22,6 +22,9 @@ impl Control {
     pub fn pause(&self, b: bool) {
         self.paused.store(b, Ordering::Release);
     }
+    pub fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
     pub fn active(&self) -> bool {
         while self.paused.load(Ordering::Acquire) && !self.cancelled.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(12));

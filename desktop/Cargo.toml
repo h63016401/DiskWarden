@@ -1,0 +1,22 @@
+[package]
+name = "diskwarden-preview"
+version = "4.0.0-alpha.1"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = {version = "2", features = []}
+
+[dependencies]
+diskwarden-native = { path = "../native" }
+windows-sys = {version="0.61",features=["Win32_Storage_FileSystem","Win32_Foundation"]}
+tauri = {version = "2", features = ["tray-icon"]}
+serde_json = "1"
+serde = {version = "1", features = ["derive"]}
+rfd = {version = "0.15", default-features = false}
+[profile.release]
+opt-level = 2
+strip = true
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

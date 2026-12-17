@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-TW" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DiskWarden Preview</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="analyze.css">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<div class="preview">
+<header class="toolbar">
+  <img src="assets/icon.svg" width="30" height="30" alt="">
+  <strong>DiskWarden</strong><span class="build">4.0 Preview</span>
+  <span id="readonly" class="mode"></span><span class="sp"></span>
+  <button type="button" class="btn ghost small" id="language"></button>
+  <button type="button" class="btn ghost small" id="theme"></button>
+  <button type="button" class="btn ghost small" id="motion"></button>
+  <button type="button" class="btn ghost small" id="minimize"></button>
+</header>
+<main class="main">
+ <div class="banner" id="banner" role="status" hidden></div>
+ <!-- ANALYSIS -->
+ <div id="welcome">
+   <div class="radial" aria-hidden="true"></div>
+   <div><h2 id="intro"></h2><p id="introCopy"></p>
+   <button id="browse" class="btn" data-i18n="an.pickFolder"></button>
+   <button id="volumes" class="btn ghost" data-i18n="an.scanDrive"></button></div>
+ </div>
+</main>
+<footer><span id="engine"></span><span id="activity" class="mono" role="status"></span></footer>
+</div>
+<!-- DIALOGS -->
+<script src="shared.js"></script>
+<script src="sunburst.js"></script>
+<script src="analyze.js"></script>
+<script src="preview.js"></script>
+</body>
+</html>

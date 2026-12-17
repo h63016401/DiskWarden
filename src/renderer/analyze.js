@@ -403,7 +403,7 @@
     A.reviewing=true;
     syncProj();
     const problem=(reason,rows=[])=>{
-      const why=t('an.proj.'+(['limit','locked','protected'].includes(reason)?reason:'changed'));
+      const why=reason==='busy'?t('repair.busy'):t('an.proj.'+(['limit','locked','protected'].includes(reason)?reason:'changed'));
       const names=rows.slice(0,3).map(x=>x.path).join(' · ');
       window.DW.showBanner([why,names].filter(Boolean).join(' · '),'warn',
         {operation:'analysis',reason,selected:paths.length,failed:rows.length||1});

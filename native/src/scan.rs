@@ -158,6 +158,9 @@ pub(crate) fn list(dir: &Path, active: &(impl Fn() -> bool + Sync)) -> Option<Ve
 }
 
 pub fn hash(req: &Value) -> Option<Value> {
+    hash_with(req, &|| true)
+}
+pub fn hash_with(req: &Value, active: &dyn Fn() -> bool) -> Option<Value> {
     let path = local(req["path"].as_str()?)?;
     let size = req["size"].as_u64()?;
     let head = req["head"].as_bool()?;
@@ -190,6 +193,9 @@ pub fn hash(req: &Value) -> Option<Value> {
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 128 * 1024];
     while remaining > 0 {
+        if !active() {
+            return None;
+        }
         let n = remaining.min(buffer.len() as u64) as usize;
         if file.read_exact(&mut buffer[..n]).is_err() {
             return blocked();
