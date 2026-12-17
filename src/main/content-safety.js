@@ -2,6 +2,7 @@
 const path=require('node:path');
 const fs=require('node:fs');
 const {createHash}=require('node:crypto');
+const native=require('./native');
 const {run}=require('./util');
 
 // Query metadata in batches before opening candidate streams. A missing or
@@ -9,6 +10,31 @@ const {run}=require('./util');
 async function readable(paths,probe=run,flags=null,cancel=null){
   const unique=[...new Set(paths)],allowed=new Set();
   if (process.platform!=='win32' && probe===run) return new Set(unique);
+  if(!unique.length || cancel?.cancelled) return allowed;
+  const reader=probe===run?native.worker(cancel):null;
+  if(reader){
+    try{
+      const capabilities=await reader.request('capabilities',{});
+      if(capabilities?.protocol===1 && capabilities.batchAttributes===true){
+        for(let start=0;start<unique.length;start+=512){
+          if(cancel?.paused) await cancel.ready();
+          if(cancel?.cancelled) return new Set();
+          const paths=unique.slice(start,start+512);
+          const rows=await reader.request('attributes',{paths});
+          if(!Array.isArray(rows)||rows.length!==paths.length || cancel?.cancelled) return new Set();
+          rows.forEach((row,i)=>{
+            if(!Array.isArray(row)||!Number.isSafeInteger(row[0])||row[0]<0||row[0]>0xffffffff) return;
+            const [mask,status]=row;
+            flags?.set(paths[i],mask);
+            if(status==='local' && !(mask&0x441410)) allowed.add(paths[i]);
+          });
+        }
+        return allowed;
+      }
+    }finally{reader.close();}
+  }
+  if(cancel?.cancelled) return allowed;
+  // Older or absent helpers still need a complete OS attribute check.
   const ps=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
   const script=`$ErrorActionPreference='Stop'
     $p=$env:DW_CHECK_ITEMS | ConvertFrom-Json
@@ -32,7 +58,7 @@ async function readable(paths,probe=run,flags=null,cancel=null){
       if(p){
         const mask=Number(match[2]||0);
         flags?.set(p,mask);
-        if(!(mask & 0x441010)) allowed.add(p);
+        if(!(mask & 0x441410)) allowed.add(p);
       }
     }
     batch=[];length=0;

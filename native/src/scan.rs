@@ -185,3 +185,46 @@ pub fn hash(req: &Value) -> Option<Value> {
     }
     Some(json!(format!("{:x}", digest.finalize())))
 }
+// Preserve input order, including inaccessible entries. Reject unsafe ancestors
+// before obtaining an attribute set. No content stream is opened here.
+pub fn attributes(req: &Value) -> Option<Value> {
+    let paths = req["paths"].as_array()?;
+    if paths.len() > 1024 {
+        return None;
+    }
+    let mut parents = std::collections::HashMap::new();
+    let rows: Vec<Value> = paths
+        .iter()
+        .map(|p| {
+            let Some(file) = p.as_str().and_then(local) else {
+                return Value::Null;
+            };
+            let Some(parent) = file.parent() else {
+                return Value::Null;
+            };
+            let local_parent = *parents.entry(parent.to_path_buf()).or_insert_with(|| {
+                parent.ancestors().all(|a| {
+                    fs::symlink_metadata(a).is_ok_and(|st| {
+                        st.is_dir() && st.file_attributes() & (REPARSE | REMOTE) == 0
+                    })
+                })
+            });
+            if !local_parent {
+                return Value::Null;
+            }
+            let Ok(metadata) = fs::symlink_metadata(file) else {
+                return Value::Null;
+            };
+            let mask = metadata.file_attributes();
+            let state = if mask & REMOTE != 0 {
+                "offline"
+            } else if mask & (REPARSE | 16) != 0 {
+                "protected"
+            } else {
+                "local"
+            };
+            json!([mask, state])
+        })
+        .collect();
+    Some(Value::Array(rows))
+}

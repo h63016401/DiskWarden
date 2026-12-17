@@ -131,3 +131,17 @@ test('tray summaries are bounded, do not follow junctions and never authorize cl
   assert.equal(require('../src/main/review').invalidReason({when,items:[row],summaryOnly:true},[row.id],{when}),'replaced');
   assert.equal(await fs.readFile(item,'utf8'),'1234');
 });
+test('batch attributes keep input positions, reject redirected parents and unknown files',async t=>{
+  const {root,write}=await fixture(t);
+  const file=await write('folder/example.txt','read');
+  const link=path.join(root,'link');
+  await fs.symlink(path.dirname(file),link,'junction');
+  const paths=[file,path.join(root,'missing'),path.join(link,'example.txt'),root];
+  const rows=await native.once('attributes',{paths});
+  assert.equal(rows[0][1],'local');
+  assert.equal(rows[1],null);assert.equal(rows[2],null);assert.equal(rows[3][1],'protected');
+  const {readable}=require('../src/main/content-safety');
+  assert.deepEqual([...await readable(paths)],[file]);
+  assert.equal((await readable(paths,undefined,null,{cancelled:true})).size,0);
+  assert.equal(await native.once('attributes',{paths:Array(1025).fill(file)}),null);
+});
