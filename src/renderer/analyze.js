@@ -391,40 +391,54 @@
   function syncProj() {
     const n = A.pickedProj.size;
     const btn = $('btnProjRemove');
-    btn.disabled = n === 0;
+    btn.disabled = n === 0 || !!A.reviewing;
     let total = 0;
     A.projects.forEach((p) => { if (A.pickedProj.has(p.path)) total += p.size; });
     btn.textContent = n ? t('an.proj.removeN', { n, size: bytes(total) }) : t('an.proj.remove');
   }
 
   async function removeProjects() {
-    const paths = [...A.pickedProj];
-    if (!paths.length) return;
-    const total = A.projects.filter((p) => paths.includes(p.path)).reduce((a, b) => a + b.size, 0);
-    const ok = await window.DW.confirmDialog({
-      title: t('an.proj.confirmTitle', { n: paths.length, size: bytes(total) }),
-      bodyHtml:
-        `<div class="c-warn"><b>${esc(t('an.proj.confirmWarn'))}</b><br>${esc(t('an.proj.confirmBody'))}</div>` +
-        `<ul>${paths.slice(0, 12).map((p) => `<li>${esc(p)}</li>`).join('')}${paths.length > 12 ? `<li>… ${paths.length - 12}</li>` : ''}</ul>`,
-      yesLabel: t('an.proj.confirmYes'),
-      danger: true,
-    });
-    if (!ok) return;
-
-    $('btnProjRemove').disabled = true;
-    $('anProjStat').textContent = t('an.proj.removing');
-    const r = await window.dw.removeProjects(paths);
-    const failed = (r.results || []).filter((x) => !x.ok).length;
-    const gone = new Set((r.results || []).filter((x) => x.ok).map((x) => x.path));
-    A.projects = A.projects.filter((p) => !gone.has(p.path));
-    A.pickedProj.clear();
-    window.DW.showBanner(
-      failed
-        ? t('an.proj.donePartial', { n: gone.size, size: bytes(r.freed || 0), failed })
-        : t('an.proj.done', { n: gone.size, size: bytes(r.freed || 0) }),
-      failed ? 'warn' : 'ok'
-    );
-    paintProjects();
+    const paths=[...A.pickedProj];
+    if (!paths.length || A.reviewing) return;
+    A.reviewing=true;
+    syncProj();
+    const problem=(reason,rows=[])=>{
+      const why=t('an.proj.'+(['limit','locked','protected'].includes(reason)?reason:'changed'));
+      const names=rows.slice(0,3).map(x=>x.path).join(' · ');
+      window.DW.showBanner([why,names].filter(Boolean).join(' · '),'warn',
+        {operation:'analysis',reason,selected:paths.length,failed:rows.length||1});
+    };
+    try{
+      $('anProjStat').textContent=t('an.proj.checking');
+      const plan=await window.dw.removeProjects('review',paths);
+      if(!plan.token) return problem(plan.reason,plan.skipped);
+      const total=plan.items.reduce((n,item)=>n+item.size,0);
+      const list=plan.items.map(i=>`<li>${esc(i.path)} · ${esc(bytes(i.size))} · ${i.files}</li>`).join('');
+      const ok=await window.DW.confirmDialog({
+        title:t('an.proj.confirmTitle',{n:plan.items.length,size:bytes(total)}),
+        bodyHtml:`<div class="c-warn"><b>${esc(t('an.proj.confirmWarn'))}</b><br>${esc(t('an.proj.confirmBody'))}</div>`+
+          (plan.skipped.length?`<p>${esc(t('an.proj.held',{n:plan.skipped.length}))}</p>`:'')+`<ul>${list}</ul>`,
+        yesLabel:t('an.proj.confirmYes'),danger:true
+      });
+      if(!ok) return;
+      $('anProjStat').textContent=t('an.proj.removing');
+      const result=await window.dw.removeProjects('execute',plan.token);
+      if(result.reason) return problem(result.reason);
+      const gone=new Set(result.results.filter(x=>x.ok).map(x=>x.path));
+      const kept=plan.skipped.concat(result.results.filter(x=>!x.ok));
+      A.projects=A.projects.filter(p=>!gone.has(p.path));
+      A.pickedProj.clear();
+      if(kept.length){
+        window.DW.showBanner(t('an.proj.donePartial',{n:gone.size,size:bytes(result.freed),failed:kept.length})+
+          ' · '+t('an.proj.'+(['limit','locked','protected'].includes(kept[0].reason)?kept[0].reason:'changed')),
+          'warn',{operation:'analysis',reason:'partial',failed:kept.length,selected:paths.length});
+      }else window.DW.showBanner(t('an.proj.done',{n:gone.size,size:bytes(result.freed)}),'ok');
+    }catch{problem('unavailable');}
+    finally{
+      await window.dw.removeProjects('cancel').catch(()=>{});
+      A.reviewing=false;
+      paintProjects();
+    }
   }
 
   // Changes since the previous analysis of the same root.

@@ -1,4 +1,8 @@
-# DiskWarden 3.1–3.7 版本規劃
+# DiskWarden 版本規劃
+
+**[3.7.1 至 4.0 的 Rust 改寫計畫](rust-migration.zh-TW.md)**　2026-12-17 更新。以 3.7.0 實測為起點，依序規劃專案移除複核、批次檔案屬性查詢、整棵目錄走訪與 Tauri 2 原型。
+
+## 3.1 至 3.7 原始提案
 
 2026-12-14 研究提案 · 基準為 [3.0.0 正式版](https://github.com/h63016401/DiskWarden/releases/tag/v3.0.0) · Windows x64
 

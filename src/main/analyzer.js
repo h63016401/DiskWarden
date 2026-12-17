@@ -609,4 +609,4 @@ async function listDrives() {
   return out;
 }
 
-module.exports = { fileStamp, analyze, prune, findNode, diffTrees, findDuplicates, listDrives, Cancel };
+module.exports = { projectKind, fileStamp, analyze, prune, findNode, diffTrees, findDuplicates, listDrives, Cancel };

@@ -58,7 +58,7 @@ contextBridge.exposeInMainWorld('dw', {
   pickFolder: () => ipcRenderer.invoke('analyze:pickFolder'),
   findDuplicates: () => ipcRenderer.invoke('analyze:duplicates'),
   trashFiles: (paths) => ipcRenderer.invoke('analyze:trash', paths),
-  removeProjects: (paths) => ipcRenderer.invoke('analyze:removeProjects', paths),
+  removeProjects: (action,value) => ipcRenderer.invoke('analyze:removeProjects',action,value),
   revealPath: (p) => ipcRenderer.invoke('shell:reveal', p),
   copyText: (s) => ipcRenderer.invoke('clipboard:copy', s),
   openUrl: (url) => ipcRenderer.invoke('shell:openUrl', url),

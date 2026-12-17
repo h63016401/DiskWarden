@@ -886,6 +886,7 @@ let analysisCancel = null;
 let lastAnalysis = null;
 
 ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
+  projectReview.cancel();
   if (analysisCancel) analysisCancel.cancel(); // supersede any running walk
   const cancel = new analyzer.Cancel();
   analysisCancel = cancel;
@@ -908,7 +909,7 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
 
     const protectedPath=protection();
     if(await volumeId(root)!==volume || cancel.cancelled) return {ok:false,cancelled:true};
-    for (const f of res.largest) f.protected=f.linked || protectedPath(f.path);
+    for (const f of res.largest) f.protected=!f.stamp || f.linked || protectedPath(f.path);
     for (const p of res.projects) p.protected||=protectedPath(p.path,true);
     res.removable=new Map(res.largest.filter(f=>!f.protected).map(f=>[f.path,f]));
     res.history=analysisHistory(SNAPSHOT_DIR,root,volume);
@@ -1082,42 +1083,24 @@ registerFileAction('analyze:trash', async (_e, paths) => {
   return { ok: true, freed, results: done };
 });
 
-// Project junk (node_modules, .venv…) is removed outright, not recycled: a
-// 50k-file node_modules takes minutes to move to the bin and is rebuilt by
-// one install anyway. The path must be one the LAST ANALYSIS identified as
-// project junk — this handler will not delete anything the walk did not
-// classify, so it is not a general "remove directory" door.
-registerFileAction('analyze:removeProjects', async (_e, paths) => {
-  if (!lastAnalysis) return { ok: false, results: [], freed: 0 };
-  const known = new Map(lastAnalysis.projects.map((p) => [p.path, p]));
-  const protectedPath=protection();
-  const results = [];
-  let freed = 0;
-  for (const p of Array.isArray(paths) ? paths : []) {
-    const rec = known.get(p);
-    if (!rec || rec.protected || protectedPath(p,true)) {
-      results.push({ path: p, ok: false, note: 'not a project directory from this analysis' });
-      continue;
-    }
-    try {
-      if ((await fsp.realpath(p)).toLowerCase()!==path.resolve(p).toLowerCase()) throw Error('Directory changed');
-      const st=await fsp.lstat(p,{bigint:true});
-      if (!st.isDirectory() || st.isSymbolicLink() || rec.stamp!==[st.dev,st.ino,st.mtimeNs].join(':'))
-        throw Error('Directory changed');
-      await fsp.rm(p, { recursive: true, force: true });
-      // A file held open by a running process survives rm; report what is
-      // actually gone rather than the number we hoped for.
-      const gone = !fs.existsSync(p);
-      freed += gone ? rec.size : 0;
-      results.push({ path: p, ok: gone, note: gone ? '' : 'some files were in use' });
-      if (gone) known.delete(p);
-    } catch (e) {
-      results.push({ path: p, ok: false, note: e.message });
-    }
+const projectReview=require('./project-review').createReview({
+  current:()=>analysisCancel||busy||activeWrites>1?null:lastAnalysis,
+  protectedPath:p=>protection()(p,true),
+});
+registerFileAction('analyze:removeProjects',async(event,action,value)=>{
+  if(event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame) return {reason:'protected'};
+  if(action==='cancel') {projectReview.cancel();return {};}
+  if(action==='review') return projectReview.prepare(value);
+  if(action!=='execute'||TEST_PROFILE) return {reason:'protected'};
+  const analysis=lastAnalysis;
+  const result=await projectReview.execute(value);
+  if(result.results){
+    const gone=new Set(result.results.filter(r=>r.ok).map(r=>r.path));
+    if(analysis===lastAnalysis) analysis.projects=analysis.projects.filter(p=>!gone.has(p.path));
+    await recordClean({source:'projects',freed:result.freed,items:result.results.length,
+      failed:result.results.length-gone.size}).catch(()=>{});
   }
-  lastAnalysis.projects = [...known.values()];
-  await recordClean({ source: 'projects', freed, items: results.filter((r) => r.ok).length }).catch(() => {});
-  return { ok: true, freed, results };
+  return result;
 });
 
 // ------------------------------------------------------ scheduled clean ---
