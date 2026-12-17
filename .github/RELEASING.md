@@ -8,6 +8,12 @@
 | 推送或合併到 `main` | 測試與打包成功後，若版本尚未發布，建立同一提交的 `v版本號` 標籤和 GitHub Release |
 | Actions → Run workflow | 預設只打包。在 `main` 勾選 `publish` 可補發尚未發布的新版本 |
 
+## 4.0 Beta 分支
+
+這個分支的主要安裝檔使用 `DiskWarden Beta` 和獨立 app ID。`4.0.0-beta.1` 只允許建立預先發行版。正式版仍走 3.x。不要只改版本號就切換正式通道，請先完成 [4.0 驗收](../docs/roadmap/4.0-beta.zh-TW.md) 並確認正式安裝識別碼、更新器、簽章及資料回退路徑。
+
+工作使用 `native/Cargo.lock` 和 `desktop/Cargo.lock`。`npm run dist` 依序建置 Rust 引擎、Tauri 2 唯讀分析器、獨立 ZIP 和 Beta NSIS 安裝檔。`npm run verify:dist` 會測試打包後的 Tauri 程式和 Electron 介面。託管執行器還會從實際安裝位置驗證兩個執行檔。Tauri ZIP 另存為 Actions 產物，不供 3.x 自動更新使用。
+
 ## 發布新版
 
 在準備發版的分支更新 `package.json` 和 `package-lock.json`。例如，正式版修訂可使用 `npm version patch --no-git-tag-version`，測試版可使用 `npm version prerelease --preid=beta --no-git-tag-version`。檢查產生的版本號，將這兩個檔案與程式變更一併提交並推送或合併到 `main`。不需要另外推送標籤。

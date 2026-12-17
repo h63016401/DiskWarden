@@ -1,6 +1,6 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-[English](README.md) · **繁體中文**　|　**3.7.0 正式版** · Windows x64
+[English](README.md) · **繁體中文**　|　**3.7.0 正式版** · **本分支 4.0.0-beta.1** · Windows x64
 
 找出 Windows 磁碟空間花在哪裡，從同一個視窗檢閱 Docker 與 WSL、開發環境、Windows 暫存檔和 AI 工具資料。也可以解除安裝應用程式，檢查殘留檔案。
 
@@ -8,9 +8,32 @@
 
 ![3.x 總覽。左側是導覽列，右側依序顯示可回收空間、近 30 天趨勢與四類空間來源](docs/img/overview.png)
 
-上圖的 AI 資料共佔 **61.6 GiB**，其中只有 **3.74 GiB** 是可清理的工具快取。色帶顯示各類「預估可回收」的占比。下方表格另列「佔用空間」，方便判斷哪些資料需要回到原工具管理。本文截圖均使用 3.x 介面與範例資料。
+上圖的 AI 資料共佔 **61.6 GiB**，其中只有 **3.74 GiB** 是可清理的工具快取。色帶顯示各類「預估可回收」的占比。下方表格另列「佔用空間」，方便判斷哪些資料需要回到原工具管理。本節截圖使用 3.x 介面與範例資料。
 
 3.3.1 可直接升級至 3.7.0。Windows 安裝檔已包含 Rust 輔助程式，無須另裝 Rust。維護者可從 [GitHub Issues](https://github.com/h63016401/DiskWarden/issues) 讀取使用者已公開送出的回報。
+
+## 試用 4.0 Beta
+
+本分支提供兩種 Windows x64 程式。上方下載連結仍指向 3.7.0 正式版，3.7.0 不會自動升級到 Beta。若正在使用 3.7.0，整理專案前請先停止建置並備份手動放進產物目錄的檔案，避免掃描後新增的資料跟著目錄被移除。
+
+| 版本 | 適用情境 | 使用方式 |
+| --- | --- | --- |
+| DiskWarden Beta 4.0.0-beta.1 | 完整清理、應用程式管理、AI、Docker 與 WSL | 使用 `DiskWarden-Setup-4.0.0-beta.1.exe`。沿用 Electron 主視窗與 Rust 掃描核心。Beta 使用獨立設定和復原區，預設不開機啟動。 |
+| DiskWarden Preview 4.0.0-alpha.1 | 用 Tauri 2 試用唯讀分析、子樹、重複檔和快照比較 | 在 Beta 按「設定 → 開啟預覽版」，或將預覽版 ZIP 整份解壓後開啟 `diskwarden-preview.exe`。需 WebView2。退出程式後不保留快照。 |
+
+預覽版可按「縮到系統匣」釋放閒置視窗。點選系統匣圖示會重建畫面，取回本次工作階段的分析和快照。程式仍在掃描或快照太大時會保留視窗。
+
+![Tauri 2 唯讀分析器顯示測試資料夾的放射圖和檔案占比](docs/img/beta/tauri.png)
+
+### Beta 的安全檢查
+
+- 「專案整理」先確認每個專案的檔案身分、範圍與容量，再顯示確認視窗。執行前會重新核對，只移除已確認的檔案及空資料夾。遇到儲存庫、連結、讀取不完整或檔案變動時會保留相應資料。**通過檢查且確認後仍是永久刪除。**
+- 一般清理比對 Rust 與原有程式的複核結果，結果不一致就停止。一次確認只允許執行一批。3.x 已有每週清理排程時，Beta 不會重複建立排程。
+- 「設定 → 檢查舊版資料」只讀取本機的設定、歷史、追蹤紀錄、快照及復原清冊。若有隔離項目，請保留 3.x 並回到原版本還原。Beta 不會匯入、搬移或覆寫這些資料。
+
+![Beta 設定內的預覽版與舊版資料檢查入口](docs/img/beta/settings.png)
+
+[查看資料檢查範例](docs/img/beta/compatibility.png) · [效能實測、測試限制及正式版條件](docs/roadmap/4.0-beta.zh-TW.md)
 
 ## 第一次使用
 
@@ -293,6 +316,8 @@ Rust 根據實際檔案識別碼統計各模型版本的共用權重，同一份
 
 ## 建置與測試
 
+本分支需要 [Windows 的 Tauri 建置環境](https://v2.tauri.app/start/prerequisites/)。`npm run dist` 會一併建立完整 Beta 安裝檔和獨立的 Tauri 預覽 ZIP。`npm run preview:build` 可只編譯預覽版，接著執行 `npm run preview:verify` 驗證 WebView2。`npm run benchmark:roadmap` 會測量重複檔及不同目錄分布的掃描時間。
+
 `npm run benchmark:native` 會在暫存目錄建立 4,096 個測試檔，比較背景取樣、完整量測和兩種空間分析的耗時。[測試結果與 4.0 架構評估](docs/roadmap/4.0-tauri.zh-TW.md) 記錄了測試方式與遷移條件。
 
 建置需要 Windows x64、Node.js 22 和 Windows x64 版 Rust stable。MSVC 目標另需 MSVC 建置工具。開發時先執行 `npm run native` 即可使用原生掃描器。安裝檔已包含編譯好的程式。開發模式以 `npm start` 啟動，若安裝版已常駐，請先從系統匣結束。專案使用 Electron 43，主行程處理磁碟操作，介面透過隔離的 preload API 要求指定操作。
@@ -304,7 +329,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-`npm run dist` 只在本機建立 `dist/DiskWarden-Setup-3.7.0.exe`。`verify:dist` 會在隔離設定檔載入打包後的介面。`verify:all` 包含快取變動、診斷資料篩選、應用程式解除安裝、AI 保護規則、更新、虛擬磁碟壓縮、視覺、語言、分析及桌面流程。可單獨執行 `npm run verify:updates`，它會測試下載與驗證並攔截最後的安裝重啟。執行 `npm run shoot` 可用範例資料重建本頁截圖。程式會嘗試從本機擷取固定範例程式的圖示，不會把實際清單、使用者路徑或容量帶進截圖。
+`npm run dist` 只在本機建立 `dist/DiskWarden-Setup-4.0.0-beta.1.exe`。`verify:dist` 會在隔離設定檔載入打包後的介面。`verify:all` 包含快取變動、診斷資料篩選、應用程式解除安裝、AI 保護規則、更新、虛擬磁碟壓縮、視覺、語言、分析及桌面流程。可單獨執行 `npm run verify:updates`，它會測試下載與驗證並攔截最後的安裝重啟。執行 `npm run shoot` 可用範例資料重建本頁截圖。程式會嘗試從本機擷取固定範例程式的圖示，不會把實際清單、使用者路徑或容量帶進截圖。
 
 <details>
 <summary>個別測試與開發注意事項</summary>

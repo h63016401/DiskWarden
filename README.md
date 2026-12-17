@@ -1,6 +1,6 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · **Branch version 4.0.0-beta.1** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
@@ -8,9 +8,32 @@ Find out where your disk space went. Review Docker and WSL disks, developer cach
 
 ![The 3.x overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
-In this example, AI tools use **61.6 GiB**. Only **3.74 GiB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. All screenshots show the 3.x interface with sample data.
+In this example, AI tools use **61.6 GiB**. Only **3.74 GiB** of that is eligible for cleanup. The segmented bar shows each source's share of the estimated reclaimable space. Compare **Disk usage** and **Reclaimable** in the table to see which data needs attention in its original app. This overview uses 3.x sample data.
 
 Upgrade directly from 3.3.1 to 3.7.0. The Windows installer includes the Rust helper. Maintainers can review submitted public reports in [GitHub Issues](https://github.com/h63016401/DiskWarden/issues).
+
+## Try the 4.0 beta
+
+The download above still points to 3.7.0 stable. Stable installations do not automatically switch to the beta. On 3.7.0, stop builds and back up hand-edited files before removing project outputs. New files inside a selected directory may otherwise be removed along with it.
+
+| Build | What to use it for | How to run it |
+| --- | --- | --- |
+| DiskWarden Beta 4.0.0-beta.1 | Full cleanup, application management, AI tools, Docker and WSL | Use `DiskWarden-Setup-4.0.0-beta.1.exe`. The Electron window uses the Rust engine. Settings and recovery storage are separate. Login startup is off by default. |
+| DiskWarden Preview 4.0.0-alpha.1 | Read-only Tauri 2 analysis, subtrees, duplicate matching and snapshot comparisons | Choose **Settings → Open preview** in the beta or extract the entire preview ZIP and run `diskwarden-preview.exe`. WebView2 is required. Snapshots last until exit. |
+
+**Send to tray** releases the idle WebView. Click the tray icon to recreate the window with the current analysis and snapshots. The app keeps the window in memory during ongoing work or if the session is too large to suspend.
+
+![The WebView2 preview shows a treemap with changes between two local sample scans](docs/img/beta/en/tauri.png)
+
+### Beta safeguards
+
+- Project removal records the selected files and checks their identity again after confirmation. Changes, repositories, links or incomplete inventories block removal of affected data. Only confirmed files and empty directories are removed. **Confirmed project removal is permanent.**
+- Standard cleanup requires matching decisions from the Rust and JavaScript reviewers. Each review is single-use. The beta avoids creating a second weekly task when a 3.x schedule already exists.
+- **Settings → Check 3.x data** inspects local settings, history, tracked folders, snapshots and encrypted recovery records. Keep 3.x installed to restore any items it holds. The beta leaves the original profile and recovery files in place.
+
+![Preview and compatibility controls in beta settings](docs/img/beta/en/settings.png)
+
+[See an example compatibility result](docs/img/beta/en/compatibility.png) · [Performance results and rollout criteria in Traditional Chinese](docs/roadmap/4.0-beta.zh-TW.md)
 
 ## First scan
 
@@ -291,6 +314,8 @@ Switch between English and Traditional Chinese, choose a light or dark theme, or
 
 ## Build and test
 
+Install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/). On this branch, `npm run dist` builds the beta installer and the separate preview ZIP. Use `npm run preview:build` and `npm run preview:verify` to build and exercise only the WebView2 preview. Run `npm run benchmark:roadmap` for the duplicate and directory density benchmarks.
+
 `npm run benchmark:native` creates 4,096 temporary test files to compare background sampling, full measurement and both disk analyzers. The [4.0 evaluation (Traditional Chinese)](docs/roadmap/4.0-tauri.zh-TW.md) explains the results and migration criteria.
 
 Use Windows x64, Node.js 22 and stable Rust for Windows x64. Install the MSVC build tools for the MSVC target. Run `npm run native` before `npm start` to use the native scanner. The installer includes the compiled helper. Quit any installed copy from the tray before running `npm start` for development. DiskWarden uses Electron 43. The main process handles disk operations through a limited set of calls exposed by an isolated preload script.
@@ -302,7 +327,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-3.7.0.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers changes to cache files, diagnostic filtering, uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
+The local build creates `dist/DiskWarden-Setup-4.0.0-beta.1.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers changes to cache files, diagnostic filtering, uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>
