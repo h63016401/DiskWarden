@@ -134,6 +134,7 @@ async function analyze(root, opts = {}) {
     if(cancel.paused) await cancel.ready();
     if(!cancel.cancelled){
       const result=await engine.walk(resolved,topN,cancel,onProgress);
+      if(result)native.engine('rust');
       if(result)return engine.hydrate(result,resolved,fileStamp,projectKind,EXT_TO_KIND,cancel,start);
     }
   }
@@ -146,6 +147,7 @@ async function analyze(root, opts = {}) {
   const hadNoAsar = process.noAsar;
   process.noAsar = true;
 
+  if(opts.native!==false)native.engine('fallback');
   const reader=opts.native===false?null:native.worker(cancel);
   const started = Date.now();
   let files = 0;

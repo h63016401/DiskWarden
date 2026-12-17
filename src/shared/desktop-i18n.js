@@ -394,6 +394,7 @@ module.exports = {
   'repair.wait': ["正在深入量測…","Measuring…"],
   'repair.measured': ["「{name}」量測完成，請確認後再勾選。","Measurement complete for {name}. Review it before selecting."],
   'repair.inaccessible': ["部分檔案受保護或無法讀取。請關閉相關程式後再量測。","Some files were protected or inaccessible. Close the app and measure again."],
+  'repair.disagreement': ["兩次複核結果不同，本次沒有清理。請重新掃描，若持續發生可回報問題。","The two reviews disagreed. Nothing was cleaned. Rescan or report the problem."],
   'repair.hint': ["已達快速掃描上限，請先深入量測。","Quick scan limit reached. Measure this item before selecting."],
   'repair.busy': ["另一項掃描或清理正在進行，請等它完成後再檢閱。","A scan or cleanup is in progress. Review again when it finishes."],
   'repair.expired': ["掃描已超過 30 分鐘，請重新掃描並檢閱。","This scan is over 30 minutes old. Scan and review again."],

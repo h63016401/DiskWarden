@@ -194,3 +194,22 @@ test('Windows and AI inventory preserve exact Node identity stamps and skip link
     assert.equal(await measureTarget(spec),null);
   }finally{reader.close();}
 });
+test('independent review has veto only, cannot be replayed or contain private paths',async()=>{
+  const review=require('../src/main/review');
+  const when=Date.now(), a={id:'win.update',group:'windows',path:'C:\\private\\hidden',size:10,stamp:'1'};
+  const previous={items:[a],when};
+  const args={previous,ids:[a.id],proof:{when},compact:false,retention:'all',
+    filter:s=>s,reason:()=>null,scanner:{WIN_TARGETS:[a],measureTarget:async()=>a}};
+  const result=await review.validate({...args,preview:async(op,input)=>{
+    assert.equal(op,'review');assert.ok(!JSON.stringify(input).includes('private'));
+    return native.once(op,input);
+  }});
+  assert.deepEqual(result.chosen,[a]);
+  const denial=await review.validate({...args,preview:async()=>({rows:['changed']})});
+  assert.equal(denial.reason,'disagreement');
+  const escalation=await review.validate({...args,filter:()=>({items:[]}),preview:async()=>({rows:['allow']})});
+  assert.equal(escalation.reason,'disagreement');
+  assert.ok(review.consume(previous));
+  assert.ok(!review.consume(previous));
+  assert.equal((await review.validate(args)).reason,'replaced');
+});

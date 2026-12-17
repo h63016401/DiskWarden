@@ -575,9 +575,12 @@ async function validateReview(ids,proof,compact){
   if(TEST_PROFILE) return {stale:true,reason:'protected'};
   if(busy || activeWrites>1) return {stale:true,reason:'busy'};
   const previous=lastScan;
-  return review.validate({previous,ids,proof,compact,retention:settings.dockerRetention,scanner,filter:filterScan,
+  const verdict=await review.validate({previous,ids,proof,compact,retention:settings.dockerRetention,scanner,filter:filterScan,
     reason:()=>busy?'busy':lastScan!==previous?'replaced':
       ids.includes('docker.buildcache') && proof.retention!==settings.dockerRetention?'policy':null});
+  if(verdict.stale)return verdict;
+  if(lastScan!==previous||activeWrites>1||busy||!review.consume(previous)) return {stale:true,reason:'replaced'};
+  return verdict;
 }
 
 registerFileAction('clean', async (_e, ids,proof) => {
@@ -774,12 +777,18 @@ ipcMain.handle('settings:set', async (_e, patch) => {
 ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
 
 const diagnostic=require('./diagnostic');
+let previewedIssue;
 ipcMain.handle('diagnostic',async(event,action,info)=>{
   if(event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame) return null;
   const issue=diagnostic.draft(info,app.getVersion(),activeLang());
-  if(action==='preview') return issue.text;
-  if(action!=='open' || TEST_PROFILE) return false;
-  await shell.openExternal(issue.url);
+  if(action==='preview'){
+    previewedIssue={text:issue.text,url:issue.url,sender:event.sender};
+    return issue.text;
+  }
+  const approved=previewedIssue;
+  previewedIssue=null;
+  if(action!=='open'||TEST_PROFILE||approved?.sender!==event.sender||approved.text!==issue.text) return false;
+  await shell.openExternal(approved.url);
   return true;
 });
 // The renderer keeps its own copy so it can repaint on a language switch

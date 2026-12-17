@@ -4,7 +4,7 @@ const os=require('node:os');
 const targets=new Set([...WIN_TARGETS.map(t=>t.id),'docker.buildcache','docker.images.unused',
   'docker.volumes.orphan','docker.containers.stopped']);
 const reasons=new Set(['manual','scan','busy','replaced','expired','scope','policy','protected','changed',
-  'partial','limit','denied','running','stale','unavailable','failed','locked','unexpected','refresh']);
+  'partial','limit','disagreement','denied','running','stale','unavailable','failed','locked','unexpected','refresh']);
 const operations=new Set(['scan','measure','cleanup','compact','general','analysis','apps','ai','watch']);
 const count=n=>Number.isSafeInteger(n)&&n>=0?Math.min(n,999999):0;
 function target(id){
@@ -33,8 +33,10 @@ function draft(input,version,lang='en'){
   const zh=lang==='zh-TW';
   const title='[DiskWarden '+version+'] '+phase+' / '+reason;
   const log=timeline(input?.events);
+  const engine=phase==='analysis'?require('./native').engine():'unknown';
   const body=[
     'Windows '+os.release()+' '+process.arch,
+    ...(engine==='unknown'?[]:[(zh?'分析引擎　':'Analysis engine · ')+engine]),
     (zh?'受影響項目　':'Affected targets · ')+(ids.join(', ')||'—'),
     (zh?'選取項目　':'Selected items · ')+count(input?.selected),
     (zh?'跳過項目　':'Skipped items · ')+count(input?.skippedItems),

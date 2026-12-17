@@ -70,4 +70,9 @@ async function entries(w,dir){
     return {name,nativeStat,project,isSymbolicLink:()=>!!(flags&0x400),isDirectory:()=>!!(flags&16),isFile:()=>!(flags&16)};
   });
 }
-module.exports={exe,worker,once,entries};
+let latest='unknown';
+function engine(value){
+  if(['rust','fallback','unavailable'].includes(value))latest=value;
+  return latest;
+}
+module.exports={exe,worker,once,entries,engine};

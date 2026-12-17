@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 pub mod analysis;
 pub mod apps;
 pub mod developer;
+pub mod review;
 pub mod scan;
 pub mod watch;
 
@@ -16,6 +17,7 @@ pub fn dispatch(req: &Value) -> Option<Value> {
         "processes" => apps::processes(),
         "leftovers" => apps::leftovers(req),
         "sample" => watch::sample(req),
+        "review" => review::check(req),
         "metadata" => scan::metadata(req),
         "attributes" => scan::attributes(req),
         "capabilities" => Some(json!({"protocol":1,"batchAttributes":true,"metadata":true})),
