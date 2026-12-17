@@ -563,7 +563,7 @@ registerFileAction('scan:detail',async(_e,id,proof)=>{
   const fresh=await review.measureDeep(scanner,id);
   if(busy || prior!==lastScan) return {reason:'replaced'};
   if(!fresh) return {reason:'unavailable'};
-  if(fresh.partial) return {reason:'limit'};
+  if(fresh.partial) return {reason:['protected','unavailable'].includes(fresh.partialReason)?'unavailable':'limit'};
   const scan=filterScan({...prior,items:prior.items.map(i=>i===item?fresh:i),revision:(prior.revision||0)+1});
   if(!scan.items.includes(fresh)) return {reason:'protected'};
   lastScan=scan;

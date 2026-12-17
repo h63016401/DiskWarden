@@ -14,6 +14,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const native=require('./native');
 const {probe}=require('./windows-probes');
+const {createReader}=require('./metadata');
 const scannedFiles=require('./scanned-files');
 const { run, docker, parseDockerSize, expand, bytes } = require('./util');
 
@@ -315,37 +316,43 @@ async function dirSize(dir, { maxEntries = 60000, timeBudgetMs = 12000, records 
   const started = Date.now();
   const stamp=createHash("sha256");
   const stack = [dir];
-  walk: while (stack.length) {
-    if (count > maxEntries || Date.now() - started > timeBudgetMs) break;
-    const cur = stack.pop();
-    let entries;
-    try {
-      entries = await fsp.readdir(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      count += 1;
-      if (count > maxEntries || (count%256===0 && Date.now()-started>timeBudgetMs)) break walk;
-      const full = path.join(cur, e.name);
-      try {
-        if (e.isSymbolicLink()) continue;
-        if (e.isDirectory()) stack.push(full);
-        else if (e.isFile()) {
-          const st = await fsp.lstat(full,{bigint:true});
-          if(!st.isFile() || (records && (st.nlink!==1n || !st.ino))) continue;
-          const key=scannedFiles.fingerprint(st);
-          stamp.update(JSON.stringify([full,key]));
-          records?.push([full,key]);
-          total += Number(st.size);
-          files += 1;
+  const reader=createReader();
+  let reason;
+  const expired=()=>Date.now()-started>timeBudgetMs;
+  try{
+    walk: while(stack.length){
+      if(expired()){reason='timeout';break;}
+      const cur=stack.pop();
+      let entries;
+      try{
+        if((await fsp.realpath(cur)).toLowerCase()!==path.resolve(cur).toLowerCase()){reason='protected';continue;}
+        entries=await fsp.readdir(cur,{withFileTypes:true});
+      }catch{reason='unavailable';continue;}
+      for(let start=0;start<entries.length;start+=256){
+        if(expired()){reason='timeout';break walk;}
+        const block=entries.slice(start,start+Math.min(maxEntries-count,256));
+        const paths=[];
+        for(const e of block){
+          count++;
+          if(e.isSymbolicLink())continue;
+          const full=path.join(cur,e.name);
+          if(e.isDirectory())stack.push(full);
+          else if(e.isFile())paths.push(full);
         }
-      } catch {
-        /* locked or vanished */
+        const rows=await reader.batch(paths);
+        rows.forEach((st,i)=>{
+          if(!st||st.blocked||!st.isFile()){reason=st?.blocked?'protected':'unavailable';return;}
+          if(st.nlink!==1n || !st.ino) return;
+          const key=scannedFiles.fingerprint(st);
+          stamp.update(JSON.stringify([paths[i],key]));
+          records?.push([paths[i],key]);total+=Number(st.size);files++;
+        });
+        if(count>=maxEntries && (start+block.length<entries.length||stack.length)){reason='limit';break walk;}
       }
     }
-  }
-  return { size: total, files, stamp:stamp.digest('hex'), partial: count > maxEntries || Date.now() - started > timeBudgetMs };
+  }catch{reason='unavailable';}finally{reader.close();}
+  if(!reason && expired()) reason='timeout';
+  return {size:total,files,stamp:stamp.digest('hex'),partial:!!reason,reason};
 }
 
 const WIN_TARGETS = [
@@ -494,6 +501,7 @@ async function measureTarget(t,options={}) {
       let files = 0;
       let partial = false;
       const present = [], stamps=[];
+      let partialReason;
       for (const d of t.dirs.map(expand)) {
         if (!d || !fs.existsSync(d)) continue;
         const r = await sizeOf(d);
@@ -501,9 +509,10 @@ async function measureTarget(t,options={}) {
         stamps.push(r.stamp);
         files += r.files;
         partial = partial || r.partial;
+        partialReason??=r.reason;
         present.push(d);
       }
-      return size > 0 ? finish({ ...baseItem(t), size, path: present[0], paths: present, files, stamp:stamps.join(), partial }) : null;
+      return size > 0 ? finish({ ...baseItem(t), size, path: present[0], paths: present, files, stamp:stamps.join(), partial,partialReason }) : null;
     }
 
     const dir = expand(t.dir);
@@ -531,10 +540,10 @@ async function measureTarget(t,options={}) {
       return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, stamp:signature.digest("hex") }) : null;
     }
 
-    const { size, files, partial, stamp } = await sizeOf(dir);
+    const {size,files,partial,stamp,reason:partialReason}=await sizeOf(dir);
     // `partial` means the walk hit its budget, so the number is a floor.
     // The renderer appends the estimate note to the normal description.
-    return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, partial, stamp }) : null;
+    return size > 0 ? finish({ ...baseItem(t), size, path: dir, files, partial, stamp,partialReason }) : null;
   } catch {
     return null; // a target we cannot read is simply not offered
   }

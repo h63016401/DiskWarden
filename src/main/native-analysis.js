@@ -91,7 +91,7 @@ async function hydrate(data,root,stamp,projectKind,extKind,cancel,start){
         if(projectKind(path.basename(row.path),names)!==row.kind){row.protected=true;return;}
         row.stamp=[st.dev,st.ino,st.mtimeNs].join(':');
         row.mtime=Math.max(row.mtime,Number(st.mtimeMs));
-      }else if(st.isFile() && st.nlink===1n && Number(st.size)===row.size && Number(st.mtimeMs)===row.mtime && !row.protected){
+      }else if(st.isFile() && (st.nlink>1n)===row.linked && Number(st.size)===row.size && Number(st.mtimeMs)===row.mtime && (!row.protected||row.linked)){
         row.stamp=stamp(st);
       }else row.protected=true;
     }));

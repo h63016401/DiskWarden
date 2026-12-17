@@ -175,3 +175,22 @@ test('one Rust walk delivers progress, matches the legacy tree and restricts pro
   const resumed=await analyze(root,{cancel:paused});
   assert.equal(resumed.stats.bytes,a.stats.bytes);
 });
+test('Windows and AI inventory preserve exact Node identity stamps and skip links',async t=>{
+  const {root,write}=await fixture(t);
+  const file=await write('temp/測試.bin','abc');
+  const reader=require('../src/main/metadata').createReader();
+  try{
+    const rows=await reader.batch([file,root,path.join(root,'missing')]);
+    const {fileStamp}=require('../src/main/analyzer');
+    assert.equal(fileStamp(rows[0]),fileStamp(await fs.lstat(file,{bigint:true})));
+    assert.ok(rows[1].isDirectory());assert.equal(rows[2],null);
+    const link=path.join(root,'alias');
+    await fs.symlink(path.dirname(file),link,'junction');
+    assert.ok((await reader.batch([link]))[0].blocked);
+    const spec={id:'win.temp.user',dir:path.dirname(file),risk:'safe'};
+    const {measureTarget}=require('../src/main/scanner');
+    assert.equal((await measureTarget(spec)).size,3);
+    await fs.link(file,path.join(root,'other'));
+    assert.equal(await measureTarget(spec),null);
+  }finally{reader.close();}
+});

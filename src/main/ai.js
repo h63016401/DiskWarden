@@ -7,6 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const {readable}=require('./content-safety');
+const {createReader}=require('./metadata');
 const {createIndex}=require('./model-versions');
 const { run } = require('./util');
 
@@ -164,6 +165,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
     }
     // Never follow symlinks or junctions. A hard-linked file contributes bytes
     // once and is never eligible for cache removal.
+    const reader=createReader(signal);
     async function measure(t) {
       signal.throwIfAborted();
       const dir = t.dir;
@@ -187,20 +189,31 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
         if (base.isDirectory() && t.kind!=='sqlite') rootId = await plainDirectory(dir);
         else if (base.isFile() && (t.group==='projects'||t.kind==='sqlite')) rootId = await plainDirectory(path.dirname(dir));
         if (!rootId) { warn(dir,'link'); return; }
-        const pending = [dir];
+        const pending = [{p:dir,info:base}];
         while (pending.length && !truncated) {
-          const p = pending.pop();
+          const {p,info} = pending.pop();
           if (!tick(t.tool) || excluded(p)) { if(index) item.partial=true; continue; }
           try {
-            const s = await stat(p);
+            if(info?.blocked){
+              if(index && (info.flags&0x400)) await index.link(p);
+              else item.partial=true;
+              continue;
+            }
+            if(!info){item.partial=true;continue;}
+            const s=info;
             if (s.isSymbolicLink()) { if (index) await index.link(p); continue; }
             if (s.isDirectory()) {
               if (visited.has(key(p))) continue;
               visited.add(key(p));
-              const children = await fsp.readdir(p);
-              for (const name of children) {
-                if (name === '.git') continue;
-                pending.push(path.join(p,name));
+              if(!await plainDirectory(p)){item.partial=true;continue;}
+              const children=(await fsp.readdir(p)).filter(n=>n!=='.git')
+                .map(name=>path.join(p,name)).filter(child=>!excluded(child));
+              const remaining=Math.max(0,limit-count-pending.length);
+              const chosen=children.slice(-Math.max(1,remaining+1));
+              for(let start=0;start<chosen.length;start+=256){
+                const paths=chosen.slice(start,start+256);
+                const rows=await reader.batch(paths);
+                paths.forEach((file,i)=>pending.push({p:file,info:rows[i]}));
               }
               continue;
             }
@@ -267,6 +280,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
       }
     }
 
+    try{
     for (const t of locations) {
       if (t.custom && monitorOnly) continue;
       const before=errors.length;
@@ -323,6 +337,7 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
     notify({count,tool:'',done:true});
     return { batch, usage, expires:snapshot.expires, items:items.sort((a,b)=>b.size-a.size), errors, truncated, count,
       duplicates:shared, candidates:pairs.reduce((n,g)=>n+g.length,0) };
+    }finally{reader.close();}
   }
 
   async function duplicates(batch, signal, notify=()=>{}) {

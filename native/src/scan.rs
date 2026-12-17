@@ -242,3 +242,62 @@ pub fn attributes(req: &Value) -> Option<Value> {
         .collect();
     Some(Value::Array(rows))
 }
+// An exact 100-nanosecond change time is needed for the main process to
+// re-verify identity with lstat. JSON numbers would lose low bits.
+fn describe(p: &Path) -> Option<Value> {
+    use windows_sys::Win32::Storage::FileSystem::{FileBasicInfo, FILE_BASIC_INFO};
+    let attr = fs::symlink_metadata(p).ok()?.file_attributes();
+    if attr & (REMOTE | REPARSE) != 0 {
+        return Some(json!({"skip":true,"flags":attr}));
+    }
+    if attr & 16 != 0 {
+        return Some(json!({"dir":true}));
+    }
+    let file = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(p)
+        .ok()?;
+    let raw = identity(&file)?;
+    let state = standard(&file)?;
+    let mut info = FILE_BASIC_INFO::default();
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&mut info as *mut FILE_BASIC_INFO).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    };
+    let ino = (u64::from(raw.nFileIndexHigh) << 32) | u64::from(raw.nFileIndexLow);
+    if ok == 0
+        || info.FileAttributes & (REMOTE | REPARSE | 16) != 0
+        || ino == 0
+        || state.NumberOfLinks == 0
+    {
+        return None;
+    }
+    let ns = |t: i64| ((i128::from(t) - 116444736000000000) * 100).to_string();
+    Some(json!([
+        raw.dwVolumeSerialNumber,
+        ino.to_string(),
+        state.EndOfFile,
+        ns(info.LastWriteTime),
+        ns(info.ChangeTime),
+        state.NumberOfLinks
+    ]))
+}
+
+pub fn metadata(req: &Value) -> Option<Value> {
+    use rayon::prelude::*;
+    let paths = req["paths"].as_array()?;
+    if paths.len() > 512 {
+        return None;
+    }
+    let rows: Vec<_> = paths
+        .par_iter()
+        .with_min_len(16)
+        .map(|v| v.as_str().and_then(local).and_then(describe))
+        .collect();
+    Some(json!(rows))
+}

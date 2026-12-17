@@ -210,6 +210,7 @@ impl Walk<'_> {
         };
         self.dirs += 1;
         let mut subdirs = Vec::new();
+        let mut linked = Vec::new();
         for e in rows {
             if !self.control.active() {
                 node.partial = true;
@@ -229,6 +230,10 @@ impl Walk<'_> {
                     continue;
                 }
                 subdirs.push((child, if in_project { None } else { e.project }));
+            } else if e.info.as_ref().is_some_and(|s| s.3 > 1) {
+                // Attribute links in the original enumeration order even
+                // though sibling directory metadata is prefetched.
+                linked.push((subdirs.len(), e));
             } else {
                 self.file(&mut node, dir, e);
             }
@@ -236,6 +241,8 @@ impl Walk<'_> {
                 self.tick(&node.path, None);
             }
         }
+        let mut links = linked.into_iter().peekable();
+        let mut index = 0;
         // Prefetch a bounded set of siblings. Merge in directory order so a
         // hard link cannot be attributed twice or change owners between runs.
         for batch in subdirs.chunks(if depth < 4 { 12 } else { 2 }) {
@@ -257,6 +264,10 @@ impl Walk<'_> {
                 if !self.control.active() {
                     break;
                 }
+                while links.peek().is_some_and(|(at, _)| *at == index) {
+                    self.file(&mut node, dir, links.next().unwrap().1);
+                }
+                index += 1;
                 let child = self.walk(p, entries, depth + 1, in_project || kind.is_some());
                 node.files += child.files;
                 node.size += child.size;
@@ -291,6 +302,9 @@ impl Walk<'_> {
                     node.children.push(child);
                 }
             }
+        }
+        for (_, entry) in links {
+            self.file(&mut node, dir, entry);
         }
         node.children.sort_by_key(|c| std::cmp::Reverse(c.size));
         node

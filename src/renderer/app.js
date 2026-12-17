@@ -156,7 +156,7 @@ function renderList() {
       <div class="row ${on?'sel':''} ${it.partial?'incomplete-row':''}" data-id="${esc(it.id)}" ${it.partial?'role="group"':'role="checkbox" tabindex="0" aria-checked="'+on+'"'}>
         <span class="chk-l"><span class="chk ${on ? 'on' : ''}"></span></span>
         <div><div class="r-name">${esc(itemName(it))}${admin}${measure}</div>
-             <div class="r-det">${esc(it.partial?t('repair.hint'):itemDetail(it))}${it.id==='docker.buildcache'?' · '+esc(t('devtools.'+state.settings.dockerRetention)):''}${inside}</div></div>
+             <div class="r-det">${esc(it.partial?t(['protected','unavailable'].includes(it.partialReason)?'repair.inaccessible':'repair.hint'):itemDetail(it))}${it.id==='docker.buildcache'?' · '+esc(t('devtools.'+state.settings.dockerRetention)):''}${inside}</div></div>
         <div class="r-size mono ta-r">${it.partial?'≥ ':''}${it.group==='docker'?esc(t('review.max',{size:bytes(it.size)})):bytes(it.size)}</div>
         <div class="ta-c"><span class="tag ${it.risk}">${esc(t(RISK_KEY[it.risk] || it.risk))}</span></div>
       </div>`;
