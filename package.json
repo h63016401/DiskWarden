@@ -1,6 +1,6 @@
 {
-  "name": "diskwarden",
-  "version": "3.11.0",
+  "name": "diskwarden-beta",
+  "version": "4.0.0-beta.1",
   "description": "Reclaim disk space from Docker/WSL virtual disks and Windows junk, with a tray monitor.",
   "author": "志豪 (國立中央大學)",
   "license": "MIT",
@@ -10,12 +10,15 @@
     "prepare-build": "node scripts/prepare-build.mjs",
     "start": "electron .",
     "dev": "electron . --dev",
-    "preview:build": "npm run icons && node scripts/prepare-preview.cjs && cargo build --release --locked --manifest-path desktop/Cargo.toml",
+    "preview:build": "npm run icons && node scripts/prepare-preview.cjs && cargo build --profile preview --locked --manifest-path desktop/Cargo.toml",
+    "benchmark:startup": "node scripts/benchmark-desktop.cjs --startup",
+    "benchmark:tray": "node scripts/benchmark-desktop.cjs --tray",
+    "preview:package": "node scripts/package-preview.cjs",
     "preview:verify": "node scripts/verify-preview.cjs",
     "native": "cargo build --release --locked --manifest-path native/Cargo.toml",
     "verify:native": "cargo test --locked --manifest-path native/Cargo.toml && node --test scripts/verify-native.cjs",
-    "dist": "npm run native && npm run icons && npm run prepare-build && electron-builder --win --x64 --publish never",
-    "pack": "npm run native && npm run icons && npm run prepare-build && electron-builder --win --x64 --dir",
+    "dist": "npm run native && npm run preview:build && npm run preview:package && npm run prepare-build && electron-builder --win --x64 --publish never",
+    "pack": "npm run native && npm run preview:build && npm run preview:package && npm run prepare-build && electron-builder --win --x64 --dir",
     "verify": "node scripts/verify-build.mjs",
     "verify:i18n": "node scripts/with-app.cjs 9333 scripts/verify-i18n.mjs",
     "benchmark:roadmap": "node scripts/benchmark-roadmap.cjs",
@@ -30,7 +33,7 @@
     "verify:updates": "node --test scripts/verify-updates.cjs && electron scripts/verify-update-download.cjs",
     "verify:desktop": "node scripts/with-app.cjs 9777 scripts/verify-desktop.mjs",
     "verify:icons": "node scripts/verify-icons.mjs",
-    "verify:dist": "npm run verify:icons && npm run verify:asar && node scripts/with-app.cjs 9777 scripts/verify-desktop.mjs --built",
+    "verify:dist": "node scripts/verify-preview.cjs --packaged && npm run verify:icons && npm run verify:asar && node scripts/with-app.cjs 9777 scripts/verify-desktop.mjs --built",
     "verify:storage": "node --test scripts/verify-storage.cjs scripts/verify-home.cjs scripts/verify-review.cjs scripts/verify-model-usage.cjs scripts/verify-analysis-history.cjs scripts/verify-cleanup.cjs scripts/verify-probes.cjs scripts/verify-project-review.cjs",
     "verify:upgrade-data": "electron scripts/verify-upgrade-data.cjs",
     "verify:all": "npm run verify:upgrade-data && npm run verify:native && npm run verify:storage && npm run verify:apps && npm run verify:docker && npm run verify:updates && npm run verify:ai && npm run verify:catalogue && npm run verify:compact && npm run verify:sunburst && npm run verify:asar && npm run verify:theme && npm run verify:compact-ui && npm run verify:i18n && npm run verify:analyze && npm run verify:overview && npm run verify:desktop",
@@ -53,8 +56,8 @@
     "ws": "^8.21.3"
   },
   "build": {
-    "appId": "com.chihhao.diskwarden",
-    "productName": "DiskWarden",
+    "appId": "com.chihhao.diskwarden.beta",
+    "productName": "DiskWarden Beta",
     "publish": {
       "provider": "github",
       "owner": "h63016401",
@@ -71,6 +74,11 @@
       "!**/*.map"
     ],
     "extraResources": [
+      {
+        "from": "dist/preview-bin",
+        "to": "preview",
+        "filter": ["diskwarden-preview.exe", "WebView2Loader.dll"]
+      },
       {
         "from": "native/target/release/diskwarden-native.exe",
         "to": "diskwarden-native.exe"
@@ -100,7 +108,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "DiskWarden",
+      "shortcutName": "DiskWarden Beta",
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh"
     }

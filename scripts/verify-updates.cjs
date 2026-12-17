@@ -109,3 +109,10 @@ test('a failed check is recoverable and a failed download can be retried',async(
   await f.updater.install(status.latest);
   assert.deepEqual(f.installs,[[true,true]]);
 });
+test('4.x beta and Tauri preview do not replace the stable application or cross product identities',()=>{
+  const list=['4.0.0-alpha.1','4.0.0-beta.1','4.0.0-beta.2','5.0.0-beta.1'].map(release);
+  assert.equal(selectRelease('3.7.0',list),null);
+  list.push(release('4.0.0'));
+  assert.equal(selectRelease('4.0.0-beta.1',list,true).version,'4.0.0-beta.2');
+  assert.equal(selectRelease('4.0.0-beta.2',list,true),null);
+});

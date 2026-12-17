@@ -17,7 +17,7 @@
 <div class="shell">
 
   <aside class="side">
-    <div class="brand"><img src="../../assets/icon.svg" alt=""><span>DiskWarden</span></div>
+    <div class="brand"><img src="../../assets/icon.svg" alt=""><span>DiskWarden <small class="beta-mark">Beta</small></span></div>
     <nav class="nav" id="nav">
       <span class="nav-label" data-i18n="nav.work"></span>
       <button type="button" class="nav-i on" data-view="overview" data-i18n-title="nav.overview"><i class="glyph" style="--icon:url('../../assets/ui/layout-dashboard.svg')"></i><span data-i18n="nav.overview"></span></button>
@@ -370,6 +370,10 @@
       <header class="head"><div><div class="head-l" data-i18n="set.title">設定</div>
         <div class="head-s" data-i18n="set.sub">變更會立即套用</div></div></header>
       <div class="setgrid">
+        <div class="setrow setrow-static"><span><b data-i18n="preview.title"></b><i data-i18n="preview.hint"></i></span>
+          <button class="btn ghost small" id="openPreview" data-i18n="preview.open"></button></div>
+        <div class="setrow setrow-static"><span><b data-i18n="audit.title"></b><i data-i18n="audit.hint"></i></span>
+          <button class="btn ghost small" id="auditProfile" data-i18n="audit.check"></button></div>
         <label class="setrow"><span><b data-i18n="set.motion"></b><i data-i18n="set.motionHint"></i></span><input type="checkbox" id="setMotion"></label>
         <div class="setrow setrow-static"><span><b data-i18n="ai.scope"></b><i data-i18n="ai.manual"></i></span>
           <button class="btn ghost small" id="setFolders" data-i18n="ai.manage"></button></div>
@@ -495,6 +499,12 @@
     <button data-close data-i18n-title="home.close">Esc</button></div>
   <div id="findList" role="listbox"></div>
   <div id="findLabel" data-i18n="home.keys"></div>
+</dialog>
+<dialog class="home-modal snap-dialog" id="profileResults" aria-labelledby="auditTitle">
+  <h2 id="auditTitle" data-i18n="audit.title"></h2>
+  <p id="auditStatus" role="status"></p>
+  <p id="auditCounts" class="mono"></p>
+  <form method="dialog"><button class="btn" data-i18n="btn.done"></button></form>
 </dialog>
 <dialog class="home-modal snap-dialog" id="driveChoice" aria-labelledby="driveTitle">
   <h2 id="driveTitle" data-i18n="snap.drives"></h2><div id="driveRows"></div>

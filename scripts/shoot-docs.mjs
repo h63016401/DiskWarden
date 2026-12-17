@@ -146,6 +146,7 @@ function demo(data) {
   const noop = () => {};
   let onStage;
   window.dw = {
+    auditProfile:async()=>({status:'checked',files:9,snapshots:16,held:0,registration:0,errors:0}),
     diagnostic:async(action)=>action==='preview'?data.issue:null,
     clean:async()=>({results:[{id:'win.shadercache',ok:true,freed:3822520893},
       {id:'browser.chrome',ok:true,freed:333447168,noteVars:{changed:3,locked:2,skipped:5}}],
@@ -198,7 +199,7 @@ function demo(data) {
 
 async function capture(language, theme, subdir) {
   console.log('Rendering', language, theme);
-  const out = path.join(root, 'docs', 'img', subdir);
+  const out = path.join(root, 'docs', 'img', process.argv.includes('--beta')?'beta':'', subdir);
   fs.mkdirSync(out, { recursive: true });
   const win = new BrowserWindow({ show: false, width: 1180, height: 780, useContentSize: true,
     webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true, partition: 'demo-' + language + theme } });
@@ -251,6 +252,14 @@ async function capture(language, theme, subdir) {
     fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(png, 'base64'));
     console.log(language, theme, name);
   };
+  if(process.argv.includes('--beta')){
+    await shot('settings',"selectView('settings')",'#openPreview');
+    await shot('compatibility', "$('auditProfile').click()", '#profileResults[open]');
+    await run("$('profileResults').close()");
+    await shot('overview',"selectView('overview')",'#sources');
+    win.destroy();
+    return;
+  }
   const updateShot=()=>shot('update', `selectView('overview'); paintUpdate({current:'${previous}',latest:'${version}',newer:true,canInstall:true,phase:'available'})`, '#updateNow');
   if(process.argv.includes('--update-only')){
     await resize(780);
@@ -267,6 +276,10 @@ async function capture(language, theme, subdir) {
     await run("$('adviceList').close()");
   }
   await shot('settings', "selectView('settings')", '#setLang');
+  if(theme==='dark' && !process.argv.includes('--analyze')){
+    await shot('compatibility', "$('auditProfile').click()", '#profileResults[open]');
+    await run("$('profileResults').close()");
+  }
   if(theme==='dark' && !process.argv.includes('--analyze')){
     await shot('branches', `selectView('analyze');window.previewBranches=true;window.sampleWalk=DWAnalyze.runScan(${JSON.stringify(tree.path)});
       $('anPause').click(); document.querySelector('#batchRows details').open=true;true`,'#batchRows details[open]');
@@ -326,10 +339,10 @@ async function capture(language, theme, subdir) {
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   if (!process.argv.includes('--light')) {
-    await exampleIcons().catch(()=>console.log('Local sample icons unavailable'));
+    if(!process.argv.includes('--beta'))await exampleIcons().catch(()=>console.log('Local sample icons unavailable'));
     await capture('zh-TW', 'dark', '');
     await capture('en', 'dark', 'en');
   }
-  if(!process.argv.includes('--update-only')) await capture('zh-TW', 'light', 'light');
+  if(!process.argv.includes('--update-only') && !process.argv.includes('--beta')) await capture('zh-TW', 'light', 'light');
   app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

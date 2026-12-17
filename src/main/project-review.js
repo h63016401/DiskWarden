@@ -2,6 +2,7 @@
 const fs=(process.versions.electron?require('original-fs'):require('node:fs')).promises;
 const path=require('node:path');
 const {randomUUID}=require('node:crypto');
+const projectIdentity=require('./project-identity');
 const {projectKind,fileStamp}=require('./analyzer');
 
 function deny(reason='changed'){throw Object.assign(new Error(reason),{reason});}
@@ -29,7 +30,7 @@ async function inventory(rec,budget,valid){
   const root=rec.path;
   await direct(root);
   await marker(rec);
-  const files=[],dirs=[];
+  const files=[],dirs=[],members=[];
   let size=0;
   async function walk(dir,depth){
     if(depth>128 || !valid()) deny('stale');
@@ -46,6 +47,7 @@ async function inventory(rec,budget,valid){
       if(entry.isDirectory()) await walk(p,depth+1);
       else {
         const info=await inspect(p,false);
+        members.push(projectIdentity.member(p,info));
         size+=Number(info.size);
         files.push([p,fileStamp(info),Number(info.size)]);
       }
@@ -54,7 +56,7 @@ async function inventory(rec,budget,valid){
     dirs.push([dir,identity(st),fileStamp(st)]);
   }
   await walk(root,0);
-  if(files.length!==rec.files || size!==rec.size) deny();
+  if(files.length!==rec.files || size!==rec.size || projectIdentity.scope(members)!==rec.scope) deny();
   return {files,dirs,size};
 }
 const equal=(a,b)=>a.length===b.length&&a.every((row,i)=>row.every((v,j)=>v===b[i][j]));

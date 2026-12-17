@@ -5,7 +5,10 @@ const root=path.resolve(__dirname,'..');
 const web=path.join(root,'desktop','web');
 const renderer=path.join(root,'src','renderer');
 const read=file=>fs.readFileSync(file,'utf8').replace(/\r/g,'');
-const write=(f,data)=>fs.writeFileSync(path.join(web,f),data,'utf8');
+const write=(f,data)=>{
+  const to=path.join(web,f);
+  if(!fs.existsSync(to)||read(to)!==data)fs.writeFileSync(to,data,'utf8');
+};
 fs.mkdirSync(web,{recursive:true});
 fs.mkdirSync(path.join(root,'desktop','icons'),{recursive:true});
 fs.copyFileSync(path.join(root,'build/icon.ico'),path.join(root,'desktop/icons/icon.ico'));

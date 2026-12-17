@@ -33,7 +33,12 @@ async function check(){
     server.listen(0,'127.0.0.1');await once(server,'listening');
     const host='127.0.0.1:'+server.address().port;
     server.close();await once(server,'close');
-    const exe=path.resolve('desktop/target/release/diskwarden-preview.exe');
+    const installed=process.argv.includes('--installed');
+    const packaged=process.argv.includes('--packaged');
+    const folder=installed?process.env.DW_INSTALLED_ROOT:'dist/win-unpacked';
+    const exe=installed||packaged?path.resolve(folder,'resources/preview/diskwarden-preview.exe'):
+      path.resolve('desktop/target/preview/diskwarden-preview.exe');
+    if(installed)assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
     const env={...process.env,WEBVIEW2_USER_DATA_FOLDER:path.join(root,'webdata'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+host.split(':')[1]+' --remote-debugging-address=127.0.0.1 --disable-gpu --disable-background-timer-throttling'};
     child=spawn(exe,['--verify-hidden','--verify-reopen','--open',fixture],{env,windowsHide:true,stdio:['ignore','ignore','inherit']});

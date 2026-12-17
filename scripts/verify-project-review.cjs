@@ -38,6 +38,14 @@ test('deep changes before confirmation never expand scope',async t=>{
  assert.equal((await review.prepare(paths)).reason,'changed');
  assert.equal(await fs.readFile(file,'utf8'),'test');
 });
+test('same-size replacement before preview is not silently added to the selection',async t=>{
+  const {review,paths,file}=await setup(t);
+  await fs.rename(file,file+'.previous');
+  await fs.writeFile(file,'xxxx');
+  await fs.unlink(file+'.previous');
+  assert.equal((await review.prepare(paths)).reason,'changed');
+  assert.equal(await fs.readFile(file,'utf8'),'xxxx');
+});
 for(const kind of ['new','replace','git','hardlink','junction','expire','rescan','cancel','wrong token','locked']){
  test('preserve project on '+kind,async t=>{
   const {review,paths,file,write,root,expire,replace}=await setup(t);

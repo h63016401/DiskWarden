@@ -40,6 +40,11 @@ jobs:
         run: |
           rustup show active-toolchain
           cargo --version
+      - name: Verify both locked Rust builds
+        run: |
+          cargo fmt --manifest-path native/Cargo.toml --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path desktop/Cargo.toml --check
       - name: Build NSIS installer without publishing
         run: npm run dist
       - name: Run all feature and desktop checks
@@ -47,6 +52,8 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      - name: Test cancellation during traversal and full hashing
+        run: node scripts/benchmark-cancel.cjs
       - name: Test the packaged desktop in an isolated profile
         run: npm run verify:dist
         env:
@@ -58,6 +65,14 @@ jobs:
         run: ./.github/scripts/test-installer.ps1
       - name: Check installer and packaged sources, then calculate SHA-256
         run: node .github/scripts/package.mjs
+      - name: Store the isolated read-only Tauri preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DiskWarden-Tauri-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/DiskWarden-Preview-*.zip*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Store installer, checksums and update metadata
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

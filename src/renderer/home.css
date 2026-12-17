@@ -162,6 +162,11 @@
 .incomplete-row .chk{border-style:dashed;opacity:.55}
 .incomplete-row .chk-l{cursor:default}
 #banner .link{text-decoration:underline;color:inherit}
+.beta-mark{display:inline-block;font-size:10px;line-height:16px;letter-spacing:0;padding:0 4px;vertical-align:middle;border:1px solid var(--line2);border-radius:5px;color:var(--accent-lo)}
+@media(max-width:1100px){.brand .beta-mark{display:none}}
+#profileResults{max-width:510px}
+#profileResults p{margin:12px 0;line-height:1.7;color:var(--dim);overflow-wrap:anywhere}
+#profileResults #auditCounts{font-size:13px;color:var(--ink)}
 #issueDialog{max-width:570px}
 #issueDialog p{color:var(--dim);font-size:14px;line-height:1.6;margin:12px 0}
 #issueDialog h3{font-size:14px;margin-top:18px}

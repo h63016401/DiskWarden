@@ -134,3 +134,32 @@ test('2.4 through 3.0 include both upgrade guides and corresponding screenshots'
     for(const [,image] of text.matchAll(/\((docs\/img\/[^)]+)\)/g)) assert.ok(existsSync(image),image);
   }
 });
+
+test('4.x beta is isolated from stable and carries both UI guides',()=>{
+  const pkg=JSON.parse(readFileSync('package.json','utf8'));
+  const meta=metadata(pkg.version);
+  if(!pkg.version.startsWith('4.') || !meta.prerelease) return;
+  assert.equal(pkg.build.appId,'com.chihhao.diskwarden.beta');
+  assert.equal(pkg.build.productName,'DiskWarden Beta');
+  assert.equal(pkg.build.nsis.shortcutName,'DiskWarden Beta');
+  const args=releaseArgs(meta,'owner/project','test','checksum');
+  assert.ok(args.includes('--prerelease') && args.includes('--latest=false') && !args.includes('--latest'));
+  const text=args[args.indexOf('--notes')+1];
+  for(const token of ['Tauri',meta.filename,'README.zh-TW.md','README.md','WebView2'])assert.ok(text.includes(token));
+});
+
+test('the Electron bridge retains 3.x names and preview exposes exactly the audited local capabilities',()=>{
+  const table=readFileSync('docs/roadmap/rust-ipc.zh-TW.md','utf8').split(/^## /m);
+  for(const [section,src,type] of [[1,'preload','invoke'],[2,'preload','on'],[3,'tray','all']]){
+    const code=readFileSync('src/preload/'+src+'.js','utf8');
+    const actual=[...code.matchAll(/ipcRenderer\.(invoke|on|send)\(['"]([^'"]+)/g)]
+      .filter(m=>type==='all'||type===m[1]).map(m=>m[2]);
+    const expected=[...table[section].matchAll(/\x60([^\x60]+)\x60/g)].map(m=>m[1]);
+    if(section===1)expected.push('profile:audit','preview:open');
+    assert.deepEqual(actual.sort(),expected.sort());
+  }
+  const caps=JSON.parse(readFileSync('desktop/capabilities/main.json','utf8'));
+  assert.equal(caps.remote,undefined);
+  assert.deepEqual(caps.windows,['main']);
+  assert.deepEqual(caps.permissions.slice().sort(),['choose','drives','start','control','tree','duplicates','initial','reveal','ready','to-tray'].map(s=>'allow-'+s).sort());
+});

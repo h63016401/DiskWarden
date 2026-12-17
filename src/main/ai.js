@@ -280,64 +280,64 @@ function createInventory({home=os.homedir(), roaming=process.env.APPDATA || path
       }
     }
 
-    try{
-    for (const t of locations) {
-      if (t.custom && monitorOnly) continue;
-      const before=errors.length;
-      await measure(t);
-      // Never compare a tool if even one of its roots was cut short.
-      if (truncated || errors.length!==before || errors.length>=30) uncertain.add(t.tool);
-    }
-    for (const name of uncertain) delete usage[name];
-    signal.throwIfAborted();
-    if (monitorOnly) return { usage };
-    const roots=[...cfg.projects];
-    if (autoRoot && !roots.some(p=>under(autoRoot,p))) roots.push(autoRoot);
-    for (const root of roots) {
-      const automatic=root===autoRoot && !cfg.projects.includes(root);
-      const queue = [{ dir:root, project:root, repo:null }];
-      while (queue.length && !truncated) {
-        const {dir,project,repo}=queue.pop();
-        if (excluded(dir) || visited.has(key(dir)) || !tick('Git')) continue;
-        try {
-          if (!await plainDirectory(dir)) { warn(dir,'link'); continue; }
-          const entries=await fsp.readdir(dir,{withFileTypes:true});
-          const marker=entries.find(e=>e.name==='.git');
-          const top=marker?dir:project;
-          let git=repo;
-          if (!automatic && marker && !marker.isSymbolicLink()) {
-            if (!gitCache.has(dir)) gitCache.set(dir,await gitEvidence(dir,signal));
-            git=gitCache.get(dir);
+    try {
+      for (const t of locations) {
+        if (t.custom && monitorOnly) continue;
+        const before=errors.length;
+        await measure(t);
+        // Never compare a tool if even one of its roots was cut short.
+        if (truncated || errors.length!==before || errors.length>=30) uncertain.add(t.tool);
+      }
+      for (const name of uncertain) delete usage[name];
+      signal.throwIfAborted();
+      if (monitorOnly) return { usage };
+      const roots=[...cfg.projects];
+      if (autoRoot && !roots.some(p=>under(autoRoot,p))) roots.push(autoRoot);
+      for (const root of roots) {
+        const automatic=root===autoRoot && !cfg.projects.includes(root);
+        const queue = [{ dir:root, project:root, repo:null }];
+        while (queue.length && !truncated) {
+          const {dir,project,repo}=queue.pop();
+          if (excluded(dir) || visited.has(key(dir)) || !tick('Git')) continue;
+          try {
+            if (!await plainDirectory(dir)) { warn(dir,'link'); continue; }
+            const entries=await fsp.readdir(dir,{withFileTypes:true});
+            const marker=entries.find(e=>e.name==='.git');
+            const top=marker?dir:project;
+            let git=repo;
+            if (!automatic && marker && !marker.isSymbolicLink()) {
+              if (!gitCache.has(dir)) gitCache.set(dir,await gitEvidence(dir,signal));
+              git=gitCache.get(dir);
+            }
+            const record = (p,kind,risk)=>measure({ dir:p, group:'projects', tool:path.basename(top), kind,risk,
+              branch:git?.branch, git:git?.untracked.has(key(p))?'untracked':git?.state || 'unknown' });
+            if (marker?.isFile()) {
+              await record(dir,'worktree','protected');
+              continue;
+            }
+            if (automatic && (marker || path.relative(root,dir).split(path.sep).length>=3)) continue;
+            visited.add(key(dir));
+            for (const e of entries) {
+              if (!tick('Git') || e.isSymbolicLink() || skip.has(e.name.toLowerCase())) continue;
+              const p=path.join(dir,e.name);
+              if (e.isDirectory()) {
+                if (!automatic && outputs.has(e.name.toLowerCase())) await record(p,'output','review');
+                else queue.push({dir:p,project:top,repo:git});
+              } else if (!automatic && e.isFile() && temp.test(e.name)) await record(p,'temporary','review');
+            }
+          } catch (e) {
+            signal.throwIfAborted();
+            warn(dir,'unavailable');
           }
-          const record = (p,kind,risk)=>measure({ dir:p, group:'projects', tool:path.basename(top), kind,risk,
-            branch:git?.branch, git:git?.untracked.has(key(p))?'untracked':git?.state || 'unknown' });
-          if (marker?.isFile()) {
-            await record(dir,'worktree','protected');
-            continue;
-          }
-          if (automatic && (marker || path.relative(root,dir).split(path.sep).length>=3)) continue;
-          visited.add(key(dir));
-          for (const e of entries) {
-            if (!tick('Git') || e.isSymbolicLink() || skip.has(e.name.toLowerCase())) continue;
-            const p=path.join(dir,e.name);
-            if (e.isDirectory()) {
-              if (!automatic && outputs.has(e.name.toLowerCase())) await record(p,'output','review');
-              else queue.push({dir:p,project:top,repo:git});
-            } else if (!automatic && e.isFile() && temp.test(e.name)) await record(p,'temporary','review');
-          }
-        } catch (e) {
-          signal.throwIfAborted();
-          warn(dir,'unavailable');
         }
       }
-    }
-    signal.throwIfAborted();
-    const pairs=[...candidates.values()].filter(a=>a.length>1);
-    snapshot={ batch, actions, pairs, shared, expires:now()+30*60*1000 };
-    notify({count,tool:'',done:true});
-    return { batch, usage, expires:snapshot.expires, items:items.sort((a,b)=>b.size-a.size), errors, truncated, count,
-      duplicates:shared, candidates:pairs.reduce((n,g)=>n+g.length,0) };
-    }finally{reader.close();}
+      signal.throwIfAborted();
+      const pairs=[...candidates.values()].filter(a=>a.length>1);
+      snapshot={ batch, actions, pairs, shared, expires:now()+30*60*1000 };
+      notify({count,tool:'',done:true});
+      return { batch, usage, expires:snapshot.expires, items:items.sort((a,b)=>b.size-a.size), errors, truncated, count,
+        duplicates:shared, candidates:pairs.reduce((n,g)=>n+g.length,0) };
+    } finally {reader.close();}
   }
 
   async function duplicates(batch, signal, notify=()=>{}) {

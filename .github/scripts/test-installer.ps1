@@ -3,23 +3,26 @@ $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Installer test requires a disposable GitHub-hosted Windows runner.'
 }
-$version=(Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version
+$pkg=Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+$version=$pkg.version
+$product=$pkg.build.productName
+if ($product -notin 'DiskWarden','DiskWarden Beta') {throw 'Unexpected product'}
 $setup=(Resolve-Path -LiteralPath "dist/DiskWarden-Setup-$version.exe").Path
 $target=Join-Path $env:RUNNER_TEMP ('dw-install-'+[guid]::NewGuid().ToString('N'))
-$exe=Join-Path $target 'DiskWarden.exe'
-$uninstall=Join-Path $target 'Uninstall DiskWarden.exe'
+$exe=Join-Path $target "$product.exe"
+$uninstall=Join-Path $target "Uninstall $product.exe"
 $keys=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
-if ((Test-Path -LiteralPath $target) -or (Get-Process -Name DiskWarden -ErrorAction SilentlyContinue) -or
-    (Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'DiskWarden')) {
+if ((Test-Path -LiteralPath $target) -or (Get-Process -Name $product -ErrorAction SilentlyContinue) -or
+    (Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object DisplayName -eq $product)) {
     throw 'Existing installation or process'
 }
 $install=Start-Process -FilePath $setup -ArgumentList "/S /currentuser /D=$target" -WindowStyle Hidden -Wait -PassThru
 if ($install.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $uninstall)) {
     throw "Install failed ($($install.ExitCode))"
 }
-$files=@('DiskWarden.exe','resources\app.asar','resources\app-update.yml','resources\diskwarden-native.exe')
+$files=@("$product.exe",'resources\preview\diskwarden-preview.exe','resources\app.asar','resources\app-update.yml','resources\diskwarden-native.exe')
 foreach ($file in $files) {
     if ((Get-FileHash -LiteralPath (Join-Path $target $file)).Hash -ne
         (Get-FileHash -LiteralPath (Join-Path 'dist\win-unpacked' $file)).Hash) {
@@ -42,6 +45,9 @@ try {
 } finally {
     if (!$child.HasExited -and $child.Path -eq $exe) { $child.Kill($true); $child.WaitForExit() }
 }
+$env:DW_INSTALLED_ROOT=$target
+node scripts/verify-preview.cjs --installed
+if ($LASTEXITCODE -ne 0) {throw 'Installed Tauri analyzer failed'}
 $remove=Start-Process -FilePath $uninstall -ArgumentList '/S /currentuser' -WindowStyle Hidden -PassThru -Wait
 $deadline=(Get-Date).AddSeconds(50)
 while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { NtExecutable, NtExecutableResource } from 'resedit';
 import assert from 'node:assert/strict';
 
-const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const {version,build}=JSON.parse(readFileSync('package.json','utf8'));
 const ico = readFileSync('build/icon.ico');
 const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 assert.equal(ico.readUInt16LE(4), sizes.length);
@@ -33,6 +33,6 @@ function checkIcon(path) {
 
 const files = process.argv.slice(2);
 for (const file of files.length ? files : [
-  'dist/win-unpacked/DiskWarden.exe',
+  `dist/win-unpacked/${build.productName}.exe`,
   `dist/DiskWarden-Setup-${version}.exe`,
 ]) checkIcon(file);

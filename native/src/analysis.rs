@@ -3,6 +3,7 @@ use crate::scan::{self, Entry, REMOTE, REPARSE};
 use rayon::prelude::*;
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -65,6 +66,7 @@ pub struct Project {
     pub path: String,
     pub project: String,
     pub kind: &'static str,
+    pub scope: String,
     pub size: u64,
     pub files: u64,
     pub mtime: u64,
@@ -91,6 +93,7 @@ struct Walk<'a> {
     dirs: u64,
     bytes: u64,
     seen: HashSet<String>,
+    members: Vec<[u8; 32]>,
     largest: Vec<Large>,
     projects: Vec<Project>,
     groups: HashMap<u64, Vec<String>>,
@@ -127,7 +130,7 @@ impl Walk<'_> {
         (self.progress)(data);
         self.last = Instant::now();
     }
-    fn file(&mut self, node: &mut Node, dir: &Path, e: Entry) {
+    fn file(&mut self, node: &mut Node, dir: &Path, e: Entry, in_project: bool) {
         let offline = e.flags & REMOTE != 0;
         let (size, allocated, mtime, nlink, id) = match e.info {
             Some(info) => info,
@@ -138,6 +141,15 @@ impl Walk<'_> {
                 return;
             }
         };
+        if in_project {
+            if self.members.len() >= 300000 {
+                node.unsafe_project = true;
+            } else {
+                let path = dir.join(&e.name);
+                let record = format!("{}\0{}\0{}\0{}", path.to_string_lossy(), id, size, mtime);
+                self.members.push(Sha256::digest(record.as_bytes()).into());
+            }
+        }
         let linked = nlink > 1;
         if linked {
             node.unsafe_project = true;
@@ -238,7 +250,7 @@ impl Walk<'_> {
                 // though sibling directory metadata is prefetched.
                 linked.push((subdirs.len(), e));
             } else {
-                self.file(&mut node, dir, e);
+                self.file(&mut node, dir, e, in_project);
             }
             if self.last.elapsed() > Duration::from_millis(120) {
                 self.tick(&node.path, None);
@@ -268,9 +280,12 @@ impl Walk<'_> {
                     break;
                 }
                 while links.peek().is_some_and(|(at, _)| *at == index) {
-                    self.file(&mut node, dir, links.next().unwrap().1);
+                    self.file(&mut node, dir, links.next().unwrap().1, in_project);
                 }
                 index += 1;
+                if kind.is_some() {
+                    self.members.clear();
+                }
                 let child = self.walk(p, entries, depth + 1, in_project || kind.is_some());
                 node.files += child.files;
                 node.size += child.size;
@@ -283,7 +298,13 @@ impl Walk<'_> {
                 node.newest = node.newest.max(child.newest);
                 if child.size > 0 {
                     if let Some(kind) = kind {
+                        self.members.sort_unstable();
+                        let mut digest = Sha256::new();
+                        for member in self.members.drain(..) {
+                            digest.update(member);
+                        }
                         self.projects.push(Project {
+                            scope: format!("{:x}", digest.finalize()),
                             path: child.path.clone(),
                             project: node.path.clone(),
                             kind,
@@ -307,7 +328,7 @@ impl Walk<'_> {
             }
         }
         for (_, entry) in links {
-            self.file(&mut node, dir, entry);
+            self.file(&mut node, dir, entry, in_project);
         }
         node.children.sort_by_key(|c| std::cmp::Reverse(c.size));
         node
@@ -336,6 +357,7 @@ pub fn analyze(
         dirs: 0,
         bytes: 0,
         seen: HashSet::new(),
+        members: Vec::new(),
         largest: vec![],
         projects: vec![],
         groups: HashMap::new(),

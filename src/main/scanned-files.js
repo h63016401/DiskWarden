@@ -7,8 +7,8 @@ const {createHash}=require('node:crypto');
 // never paths or file identities. A new scan creates new object keys.
 const manifests=new WeakMap();
 function supported(spec){
-  return spec.risk==='safe' && !spec.needsAdmin && !spec.special &&
-    (!spec.group || spec.group==='windows') && !!(spec.dir || spec.dirs);
+  return !spec.needsAdmin && !spec.special && !!(spec.dir || spec.dirs) &&
+    (spec.group==='dev' || spec.risk==='safe' && (!spec.group || spec.group==='windows'));
 }
 function fingerprint(stat){
   return createHash('sha256').update([stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs,stat.nlink].join(':')).digest('base64');

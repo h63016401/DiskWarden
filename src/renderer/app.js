@@ -355,6 +355,26 @@ $('btnSelNone').addEventListener('click', () => {
 
 $('btnRescan').addEventListener('click', () => desktop.rescan());
 $('btnClean').addEventListener('click', () => startClean());
+$('auditProfile').addEventListener('click',async e=>{
+  const button=e.currentTarget;
+  button.disabled=true;
+  try{
+    const result=await window.dw.auditProfile();
+    $('auditStatus').textContent=t('audit.'+result.status);
+    $('auditCounts').textContent=result.files===undefined?'':t('audit.counts',result);
+    $('profileResults').showModal();
+  }catch{showBanner(t('audit.blocked'),'warn');}
+  finally{button.disabled=false;}
+});
+$('openPreview').addEventListener('click',async e=>{
+  const button=e.currentTarget;
+  button.disabled=true;
+  try{
+    const status=await window.dw.openPreview().catch(()=>'blocked');
+    if(status==='running')showBanner(t('preview.running'),'ok');
+    else if(status!=='opened')showBanner(t('preview.blocked'),'warn');
+  } finally {button.disabled=false;}
+});
 $('btnLogs').addEventListener('click', () => window.dw.openLogFolder());
 
 // ------------------------------------------------------------------ actions --

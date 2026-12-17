@@ -345,6 +345,11 @@ try {
   await click('#mapRing');
   check('Switch back to sunburst',await ev(`!!document.querySelector('path.sun-seg') && !$('sunCenter').hidden`));
   await nav('settings');
+  await ev(`$('auditProfile').click()`);
+  await until(`$('profileResults').open`);
+  check('No legacy data is imported in the isolated test profile',await ev(`$('auditStatus').textContent===t('audit.empty')`));
+  await ev(`$('profileResults').close()`);
+  check('Preview has an isolated launch route',await ev(`!!$('openPreview') && dw.openPreview().then(status=>status==='blocked')`));
   await click('#setMotion');
   await until(`document.documentElement.dataset.motion==='reduce'`);
   await nav('overview');

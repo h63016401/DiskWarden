@@ -81,7 +81,8 @@ fn volume(root: &str) -> Option<u32> {
     (ok != 0).then_some(serial)
 }
 fn snapshot(data: &Report, ms: u64, revision: u64) -> Value {
-    json!({"ok":true,"volume":volume(&data.root.path),"root":view(&data.root,4),"projects":data.projects,"largest":data.largest,
+    let projects:Vec<_>=data.projects.iter().map(|p|json!({"path":p.path,"project":p.project,"kind":p.kind,"size":p.size,"files":p.files,"mtime":p.mtime,"protected":true})).collect();
+    json!({"ok":true,"volume":volume(&data.root.path),"root":view(&data.root,4),"projects":projects,"largest":data.largest,
       "types":data.types.iter().take(500).collect::<Vec<_>>(),"dupCandidates":data.size_groups.len(),
       "stats":{"engine":"rust","bytes":data.root.size,"files":data.root.files,"dirs":data.dirs,"ms":ms},"revision":revision})
 }
@@ -185,6 +186,9 @@ async fn start(state: State<'_, Shared>, root: String, progress: Channel<Value>)
         return Ok(json!({"ok":false,"cancelled":true}));
     }
     let data = outcome.map_err(|_| "worker")??;
+    if data.root.unreadable {
+        return Err("unavailable".into());
+    }
     session.roots.insert(data.root.path.clone());
     session.revision += 1;
     let reply = snapshot(

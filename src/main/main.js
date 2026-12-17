@@ -16,7 +16,9 @@ const { LANGUAGES, resolveSystemLocale, translate, CATALOGUES } = require('../sh
 
 const IS_DEV = process.argv.includes('--dev');
 const TEST_PROFILE = !app.isPackaged && process.env.DW_TEST_PROFILE;
+const beta=/^4\.\d+\.\d+-beta\./.test(app.getVersion());
 if (TEST_PROFILE) app.setPath('userData', TEST_PROFILE);
+else if(beta) app.setPath('userData',path.join(app.getPath('appData'),'DiskWarden Beta'));
 const ROOT = path.join(__dirname, '..', '..');
 const USER_DIR = app.getPath('userData');
 const APP_ICON = path.join(ROOT, 'assets', 'app-256.png');
@@ -43,7 +45,7 @@ const DEFAULTS = {
   // Same contract for appearance: 'system' | 'dark' | 'light'.
   theme: 'system',
   reduceMotion: false,
-  autoLaunch: true,
+  autoLaunch: !beta,
   startMinimized: true,
   sampleMinutes: 30,
   homePriority:'largest',
@@ -185,7 +187,7 @@ async function recordClean({ source, freed, items, pending=0, deltas=[], failed=
 let lastUpdateNotification;
 let activeWrites = 0;
 const updates = createUpdates({
-  current: app.getVersion(),
+  current: app.getVersion(),isolatedChannel:beta,
   installed: app.isPackaged && process.platform==='win32',
   isBusy: () => busy || !!analysisCancel || activeWrites>0 || aiRunning(),
   onStatus: info => {
@@ -405,6 +407,7 @@ function applyAutoLaunch() {
   }
   app.setLoginItemSettings({
     openAtLogin: Boolean(settings.autoLaunch),
+    ...(beta?{name:'DiskWarden Beta'}:{}),
     path: process.execPath,
     args: settings.startMinimized ? ['--minimized'] : [],
   });
@@ -504,7 +507,12 @@ function startSampling() {
 
 // -------------------------------------------------------------------- ipc ---
 
-const vault=path.join(TEST_PROFILE || process.env.LOCALAPPDATA || USER_DIR,'DiskWarden-Recovery');
+const vaultParent=TEST_PROFILE||process.env.LOCALAPPDATA||USER_DIR;
+const vault=path.join(vaultParent,beta?'DiskWarden-Beta-Recovery':'DiskWarden-Recovery');
+const protectedStores=[
+  path.join(vaultParent,'DiskWarden-Recovery'),path.join(vaultParent,'DiskWarden-Beta-Recovery'),
+  ...['DiskWarden','DiskWarden Beta'].map(name=>path.join(TEST_PROFILE||app.getPath('appData'),name))
+].map(p=>path.resolve(p).toLowerCase());
 const { aiSnapshot, protection:aiProtection, aiRunning, sampleAI, stopObservation } = require('./ai-ipc')({
   settings:()=>settings, saveSettings, recordClean, window:()=>win, profile:TEST_PROFILE, monitor,
 });
@@ -520,11 +528,11 @@ registerFileAction('dev:updates',(event,id)=>{
 });
 ipcMain.handle('growth:read', () => monitor.report());
 function protection() {
-  const ai=aiProtection(),root=vault.toLowerCase();
+  const ai=aiProtection();
   return (p,recursive=false)=>{
     const key=path.resolve(p).toLowerCase();
-    return ai(p,recursive) || key===root || key.startsWith(root+path.sep) ||
-      (recursive && root.startsWith(key.endsWith(path.sep)?key:key+path.sep));
+    return ai(p,recursive) || protectedStores.some(root=>key===root || key.startsWith(root+path.sep) ||
+      (recursive && root.startsWith(key.endsWith(path.sep)?key:key+path.sep)));
   };
 }
 require('./apps-ipc')({window:()=>win,profile:TEST_PROFILE,protection,registerFileAction,vault});
@@ -574,6 +582,7 @@ registerFileAction('scan:detail',async(_e,id,proof)=>{
 async function validateReview(ids,proof,compact){
   if(TEST_PROFILE) return {stale:true,reason:'protected'};
   if(busy || activeWrites>1) return {stale:true,reason:'busy'};
+  if(!Array.isArray(ids)) return {stale:true,reason:'scope'};
   const previous=lastScan;
   const verdict=await review.validate({previous,ids,proof,compact,retention:settings.dockerRetention,scanner,filter:filterScan,
     reason:()=>busy?'busy':lastScan!==previous?'replaced':
@@ -776,6 +785,39 @@ ipcMain.handle('settings:set', async (_e, patch) => {
 });
 ipcMain.handle('open-logs', () => shell.openPath(USER_DIR));
 
+// Only launch the bundled reader. No renderer-supplied paths or options.
+let previewProcess;
+let auditing;
+ipcMain.handle('profile:audit',async event=>{
+  if(!beta || event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame)
+    return {status:'blocked'};
+  if(auditing)return auditing;
+  const root=TEST_PROFILE?path.join(TEST_PROFILE,'legacy'):path.join(app.getPath('appData'),'DiskWarden');
+  const store=path.join(vaultParent,'DiskWarden-Recovery');
+  auditing=require('./profile-audit').audit(root,store,bytes=>require('electron').safeStorage.decryptString(bytes));
+  try{return await auditing;}finally{auditing=null;}
+});
+ipcMain.handle('preview:open',async event=>{
+  if(TEST_PROFILE || event.sender!==win?.webContents || event.senderFrame!==win.webContents.mainFrame) return 'blocked';
+  if(previewProcess)return 'running';
+  const directory=app.isPackaged?path.join(process.resourcesPath,'preview'):path.join(ROOT,'desktop','target','preview');
+  const exe=path.join(directory,'diskwarden-preview.exe');
+  try{
+    if((await fsp.realpath(exe)).toLowerCase()!==exe.toLowerCase()||previewProcess)return 'blocked';
+    const {spawn}=require('node:child_process');
+    const child=spawn(exe,[],{cwd:directory,windowsHide:true,stdio:'ignore'});
+    previewProcess=child;
+    child.once('exit',()=>{if(previewProcess===child)previewProcess=null;});
+    child.once('error',()=>{if(previewProcess===child)previewProcess=null;});
+    child.unref();
+    return await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve('opened'),1200);
+      const failed=()=>{clearTimeout(timer);resolve('blocked');};
+      child.once('error',failed);child.once('exit',failed);
+    });
+  }catch{return 'blocked';}
+});
+
 const diagnostic=require('./diagnostic');
 let previewedIssue;
 ipcMain.handle('diagnostic',async(event,action,info)=>{
@@ -941,7 +983,7 @@ ipcMain.handle('analyze:start', async (_e, { root, depth }) => {
       root: analyzer.prune(res.root, depth ?? 4),
       largest: res.largest,
       extensions: res.extensions,
-      projects: res.projects,
+      projects: res.projects.map(({scope,stamp,...visible})=>visible),
       ...snapshots,
       recentRoots: settings.recentRoots,
       stats: res.stats,
@@ -1118,7 +1160,11 @@ registerFileAction('analyze:removeProjects',async(event,action,value)=>{
 // Registered with Windows Task Scheduler rather than an in-app timer, because
 // a weekly clean that only runs while the window happens to be open is not a
 // schedule. --auto-clean makes the app run headless and exit.
-const TASK_NAME = 'DiskWarden Weekly Clean';
+const LEGACY_TASK='DiskWarden Weekly Clean';
+const TASK_NAME=beta?'DiskWarden Beta Weekly Clean':LEGACY_TASK;
+async function existingSchedule(){
+  return beta && (await runSchtasks(['/Query','/TN',LEGACY_TASK])).ok;
+}
 
 function runSchtasks(args) {
   return new Promise((resolve) => {
@@ -1134,6 +1180,8 @@ ipcMain.handle('schedule:get', async () => {
 });
 
 ipcMain.handle('schedule:set', async (_e, enabled) => {
+  if(TEST_PROFILE || !app.isPackaged)return {ok:false,enabled:false,detail:t('schedule.installed')};
+  if(enabled && await existingSchedule())return {ok:false,enabled:false,detail:t('schedule.conflict')};
   if (!enabled) {
     const r = await runSchtasks(['/Delete', '/TN', TASK_NAME, '/F']);
     return { ok: r.ok || /cannot find/i.test(r.err), enabled: false };
@@ -1158,16 +1206,21 @@ if (process.argv.includes('--auto-clean')) {
     try {
       // `settings` is already populated at module load, so there is nothing
       // to await here.
+      if(TEST_PROFILE || !app.isPackaged || await existingSchedule()) throw Error('No eligible schedule or another version is scheduled');
       const scan = filterScan(await scanner.scanAll());
       const safe = scan.items.filter((i) => i.risk === 'safe' && !i.needsAdmin && !i.partial && i.group!=='vhdx');
       if (safe.length) {
-        const r = await cleaner.runBatch(safe, () => {},settings.dockerRetention);
-        summary = `freed ${bytes(r.freed)} from ${safe.length} item(s)`;
+        const retention=settings.dockerRetention;
+        const plan=await review.validate({previous:scan,ids:safe.map(item=>item.id),proof:{when:scan.when,retention},
+          compact:false,retention,scanner,filter:filterScan,reason:()=>null});
+        if(plan.stale||!review.consume(scan)) throw Error('Scheduled review rejected');
+        const r = await cleaner.runBatch(plan.chosen, () => {},retention);
+        summary = `freed ${bytes(r.freed)} from ${plan.chosen.length} item(s)`;
         const drive=await scanner.scanDrive();
         if (drive?.total) await pushHistory({letter:drive.letter,total:drive.total,free:drive.free});
         const deltas=drive?.total && scan.drive?.total===drive.total && scan.drive.letter===drive.letter?
           [{drive:drive.letter,delta:drive.free-scan.drive.free}]:[];
-        await recordClean({source:'auto',freed:r.freed,items:safe.length,deltas,failed:r.failed.length});
+        await recordClean({source:'auto',freed:r.freed,items:plan.chosen.length,skipped:plan.skipped.length,deltas,failed:r.failed.length});
       }
     } catch (e) {
       summary = `failed: ${e.message}`;

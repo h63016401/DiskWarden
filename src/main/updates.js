@@ -16,7 +16,7 @@ async function releases() {
   return res.json();
 }
 
-function selectRelease(current, list) {
+function selectRelease(current, list, isolatedChannel=false) {
   const channel = semver.prerelease(current)?.[0];
   let best = null;
   for (const release of list) {
@@ -24,6 +24,7 @@ function selectRelease(current, list) {
     if (!v || release.draft || release.tag_name !== 'v'+v || !semver.gt(v,best?.version || current)) continue;
     const prerelease = semver.prerelease(v);
     if (Boolean(prerelease) !== release.prerelease || (prerelease && prerelease[0] !== channel)) continue;
+    if(isolatedChannel && (prerelease?.[0]!==channel || semver.major(v)!==semver.major(current))) continue;
     const filename = `DiskWarden-Setup-${v}.exe`;
     const asset = name => release.assets?.find(a=>a.name===name && a.state==='uploaded');
     const exe = asset(filename);
@@ -45,7 +46,7 @@ async function checkFile(file, digest) {
   if ('sha256:'+hash.digest('hex') !== digest) throw new Error('GitHub asset digest mismatch');
 }
 
-function createUpdates({ current, installed, onStatus, isBusy, list=releases, client=createClient, wait=sleep }) {
+function createUpdates({ current, isolatedChannel=false, installed, onStatus, isBusy, list=releases, client=createClient, wait=sleep }) {
   let target, checking, installing;
   let status = { current, newer:false, phase:'idle' };
   const emit = patch => {
@@ -59,7 +60,7 @@ function createUpdates({ current, installed, onStatus, isBusy, list=releases, cl
     if (checking) return checking;
     checking = (async () => {
       try {
-        target = selectRelease(current, await list());
+        target = selectRelease(current, await list(), isolatedChannel);
         return emit({
           latest:target?.version, url:target?.url, newer:!!target, canInstall:installed && !!target?.ready,
           phase:target?'available':'latest', checkedAt:Date.now(), error:false, percent:0,

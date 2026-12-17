@@ -36,7 +36,7 @@ function draft(input,version,lang='en'){
   const engine=phase==='analysis'?require('./native').engine():'unknown';
   const body=[
     'Windows '+os.release()+' '+process.arch,
-    ...(engine==='unknown'?[]:[(zh?'分析引擎　':'Analysis engine · ')+engine]),
+    ...(engine==='unknown'?[]:[(zh?'分析引擎　':'Analysis engine · ')+(engine==='rust'?'Rust · protocol 2':engine)]),
     (zh?'受影響項目　':'Affected targets · ')+(ids.join(', ')||'—'),
     (zh?'選取項目　':'Selected items · ')+count(input?.selected),
     (zh?'跳過項目　':'Skipped items · ')+count(input?.skippedItems),

@@ -41,7 +41,7 @@ function channel(cb){
 }
 function compare(from,to,allocated){
   const a=active.find(s=>s.id===from),b=active.find(s=>s.id===to);
-  if(!a||!b||a===b||a.root.path!==b.root.path||a.volume!==b.volume)return null;
+  if(!a||!b||!a.volume||a===b||a.root.path!==b.root.path||a.volume!==b.volume)return null;
   const copy=n=>({...n,size:allocated?n.allocated:n.size,children:n.children.map(copy)});
   return {...diffTrees(copy(a.root),copy(b.root),{limit:200}),prevAt:a.at,endAt:b.at};
 }
@@ -137,8 +137,7 @@ $('btnFindDupes').after(stop);
 DWAnalyze.wire();
 paint();
 (async()=>{
-  const startup=await invoke('initial');
-  await invoke('ready');
+  const [startup]=await Promise.all([invoke('initial'),invoke('ready')]);
   document.body.dataset.ready='true';
   if(startup.ui){
     const stored=JSON.parse(startup.ui);

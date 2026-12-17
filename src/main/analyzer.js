@@ -14,6 +14,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const native=require('./native');
+const projectIdentity=require('./project-identity');
 const {readable}=require('./content-safety');
 
 // Directories that are never worth walking: reparse points into other volumes,
@@ -133,6 +134,7 @@ async function analyze(root, opts = {}) {
     const resolved=path.resolve(root);
     if(cancel.paused) await cancel.ready();
     if(!cancel.cancelled){
+      native.engine('unavailable');
       const result=await engine.walk(resolved,topN,cancel,onProgress);
       if(result)native.engine('rust');
       if(result)return engine.hydrate(result,resolved,fileStamp,projectKind,EXT_TO_KIND,cancel,start);
@@ -221,7 +223,7 @@ async function analyze(root, opts = {}) {
           kind=e.project===undefined || e.project===expected ? expected : null;
         }
 
-        const evidence=kind?{newest:0}:inProject;
+        const evidence=kind?{newest:0,members:[]}:inProject;
         await walk(full, child, evidence);
         node.size += child.size;
         node.files += child.files;
@@ -246,13 +248,17 @@ async function analyze(root, opts = {}) {
             mtime=Math.max(mtime,Number(st.mtimeMs));
           } catch { evidence.partial=true; }
           projects.push({ path: full, project: dir, kind, size: child.size, files: child.files, mtime, stamp,
-            protected:!stamp || !!evidence.partial || !!evidence.repository });
+            scope:projectIdentity.scope(evidence.members),protected:!stamp || !!evidence.partial || !!evidence.repository });
         }
       } else if (e.isFile()) {
         let st;
         try {
           const info=e.nativeStat || await fsp.lstat(full,{bigint:true});
           if (!info.isFile()) throw Error('changed');
+          if(inProject){
+            if(inProject.members.length>=300000)inProject.partial=true;
+            else inProject.members.push(projectIdentity.member(full,info));
+          }
           if(info.nlink>1n){
             const id=info.dev+':'+info.ino;
             if(inProject) inProject.partial=true;

@@ -5,7 +5,12 @@ import { mkdirSync, readFileSync, readdirSync, copyFileSync, writeFileSync } fro
 import { join } from 'node:path';
 import { metadata, sha256 } from './release.mjs';
 
-const meta = metadata(JSON.parse(readFileSync('package.json', 'utf8')).version);
+const pkg=JSON.parse(readFileSync('package.json','utf8'));
+const meta=metadata(pkg.version);
+const isolated=pkg.build.appId==='com.chihhao.diskwarden.beta' || pkg.build.productName==='DiskWarden Beta';
+if (isolated && !/^4\.\d+\.\d+-beta\.\d+$/.test(pkg.version)) throw Error('Beta product must stay on the isolated 4.x beta channel');
+const updateConfig=load(readFileSync(join('dist','win-unpacked','resources','app-update.yml'),'utf8'));
+if(isolated && updateConfig.updaterCacheDirName!=='diskwarden-beta-updater') throw Error('Beta must not share the stable updater cache');
 const archive = join('dist', 'win-unpacked', 'resources', 'app.asar');
 const packaged = JSON.parse(asar.extractFile(archive, 'package.json').toString('utf8'));
 if (packaged.version !== meta.version) throw new Error('Wrong version inside app.asar');
@@ -22,6 +27,8 @@ for (const root of ['src', 'assets']) {
 const nativeName='diskwarden-native.exe';
 const helper=readFileSync(join('native','target','release',nativeName));
 if(!helper.equals(readFileSync(join('dist','win-unpacked','resources',nativeName)))) throw Error('Native helper mismatch');
+const preview='diskwarden-preview.exe';
+if(!readFileSync(join('dist','preview-bin',preview)).equals(readFileSync(join('dist','win-unpacked','resources','preview',preview)))) throw Error('Preview executable mismatch');
 const installer = join('dist', meta.filename);
 const bytes = readFileSync(installer);
 if (bytes.toString('ascii', 0, 2) !== 'MZ' || bytes.readUInt32LE(bytes.readUInt32LE(60)) !== 0x4550) {

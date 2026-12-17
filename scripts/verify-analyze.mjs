@@ -87,7 +87,13 @@ check('scan found bytes', (stats?.bytes || 0) > 0);
 //
 // window.dw is a frozen contextBridge object, so stubbing pickFolder to avoid
 // the native dialog silently does nothing; call the view's runScan directly.
-await ev(`window.DWAnalyze.runScan(${JSON.stringify(target)})`);
+// Read the exact measurement rendered in this pass. Concurrent builds can
+// legitimately change the working tree between two independent scans.
+await ev(`(async()=>{
+  await window.DWAnalyze.runScan(${JSON.stringify(target)});
+  const current=await window.dw.analyzeSubtree(${JSON.stringify(target)},0);
+  window.__renderedAllocated=current.node.allocated;
+})()`);
 
 // Wait for the view to finish painting rather than guessing a duration.
 let painted = false;
@@ -105,7 +111,7 @@ await wait(350);
 check('Named latest snapshot',await ev("document.querySelector('#snapTo').selectedOptions[0].text==='Build A'"));
 await ev("document.querySelector('[data-mode=allocated]').click()");
 await wait(250);
-check('Size on disk has its own chart total',await ev("document.getElementById('anTotal').textContent===window.DW.bytes(window.__scan.root.allocated)"));
+check('Size on disk has its own chart total',await ev("document.getElementById('anTotal').textContent===window.DW.bytes(window.__renderedAllocated)"));
 await ev("document.querySelector('[data-mode=logical]').click()");
 await wait(150);
 

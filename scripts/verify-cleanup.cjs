@@ -144,3 +144,21 @@ test('issue drafts only include enumerated data and open a fixed public project'
   assert.equal(text,u.searchParams.get('title')+'\n\n'+u.searchParams.get('body'));
   assert.ok(!draft({...input,operation:secret,reason:secret},'3.3.1').text.includes(secret));
 });
+test('developer caches require the same exact inventory as Windows and refuse replay',windows,async t=>{
+  const {write,measure}=await fixture(t);
+  const previous=await write('dev.npm','a');
+  const changed=await write('dev.npm','b');
+  const row=await measure('dev.npm');
+  assert.ok(row.fileReview);
+  const after=await write('dev.npm','new');
+  await fs.writeFile(changed,'replacement');
+  const validation=await review.validate(config([row]));
+  assert.equal(validation.chosen.length,1);
+  const r=await cleaner.runItem(row);
+  assert.equal(r.noteVars.changed,1);
+  assert.equal(r.freed,4);
+  await assert.rejects(fs.access(previous),{code:'ENOENT'});
+  assert.equal(await fs.readFile(changed,'utf8'),'replacement');
+  assert.equal(await fs.readFile(after,'utf8'),'1234');
+  assert.equal((await cleaner.runItem(row)).ok,false);
+});

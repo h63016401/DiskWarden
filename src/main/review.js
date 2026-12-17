@@ -87,7 +87,7 @@ async function validate({previous,ids,proof,compact,retention,scanner,filter,rea
     policyMatches:!ids.includes('docker.buildcache')||proof.retention===retention}});
   const late=reason()||invalidReason(previous,ids,proof,retention);
   if(late)return {stale:true,reason:late};
-  if(result===undefined && require('node:fs').existsSync(native.exe))return {stale:true,reason:'disagreement'};
+  if(result===undefined && process.platform==='win32')return {stale:true,reason:'disagreement'};
   if(result!==undefined){
     const decisions=picked.map(item=>skipped.find(row=>row.id===item.id)?.reason||'allow');
     if(!Array.isArray(result?.rows)||result.rows.length!==decisions.length||decisions.some((value,i)=>result.rows[i]!==value))

@@ -17,6 +17,9 @@ rfd = {version = "0.15", default-features = false}
 [profile.release]
 opt-level = 2
 strip = true
+[profile.preview]
+inherits = "release"
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]

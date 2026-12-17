@@ -11,6 +11,7 @@ const WebSocket=require('ws');
 const electron=require('electron');
 const long=process.argv.includes('--tray'),startup=process.argv.includes('--startup');
 const sessions=[];
+const reused=process.argv.includes('--repeat-profile')&&startup;
 const median=vals=>{
   const sorted=vals.slice().sort((a,b)=>a-b),m=Math.floor(sorted.length/2);
   return sorted.length%2?sorted[m]:(sorted[m-1]+sorted[m])/2;
@@ -25,15 +26,15 @@ async function launch(root,kind,round){
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const port=server.address().port;
   server.close();await once(server,'close');
-  const host='127.0.0.1:'+port,profile=path.join(root,kind+'-'+round);
-  await fs.mkdir(profile);
+  const host='127.0.0.1:'+port,profile=path.join(root,kind+'-'+(reused?'warm':round));
+  await fs.mkdir(profile,{recursive:true});
   const sample=path.join(root,'demo');
   const args=['--disable-gpu','--remote-debugging-port='+port,'--remote-debugging-address=127.0.0.1','--disable-background-timer-throttling'];
   const env={...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:args.join(' '),
     DW_BENCH_FIXTURE:sample,DW_BENCH_PROFILE:profile};
   delete env.ELECTRON_RUN_AS_NODE;
   const begin=performance.now();
-  const child=kind==='tauri'?spawn(path.resolve('desktop/target/release/diskwarden-preview.exe'),['--verify-hidden','--open',sample],{env,windowsHide:true,stdio:'ignore'}):
+  const child=kind==='tauri'?spawn(path.resolve('desktop/target/preview/diskwarden-preview.exe'),['--verify-hidden','--open',sample],{env,windowsHide:true,stdio:'ignore'}):
     spawn(electron,['scripts/benchmark-shell.cjs','--user-data-dir='+profile,...args],{env,windowsHide:true,stdio:'ignore'});
   const session={kind,round,child,pid:child.pid,profile};sessions.push(session);
   let page;
@@ -104,7 +105,7 @@ async function main(){
     for(let n=0;n<(long?3:startup?20:1);n++){
       for(const kind of n%2?['tauri','electron']:['electron','tauri']){
         const s=await launch(root,kind,n);
-        if(startup)await stop(s);
+        if(startup){await stop(s);if(reused)await wait(400);}
       }
     }
     assert.ok(sessions.every(s=>s.total===sessions[0].total));

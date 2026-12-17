@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 // anything that takes a raw filesystem path. Keep this list to what the UI
 // actually calls; every extra entry is attack surface for no benefit.
 contextBridge.exposeInMainWorld('dw', {
+  auditProfile:()=>ipcRenderer.invoke('profile:audit'),
+  openPreview:()=>ipcRenderer.invoke('preview:open'),
   scan: () => ipcRenderer.invoke('scan'),
   detailScan:(id,proof)=>ipcRenderer.invoke('scan:detail',id,proof),
   diagnostic:(action,info)=>ipcRenderer.invoke('diagnostic',action,info),
