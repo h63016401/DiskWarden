@@ -181,6 +181,12 @@ function demo(data) {
     restartRisk: async () => ['demo-api'],
     analyzeCompare:async()=>data.analysis.diff,
     analyzePause:async value=>value,
+    removeProjects:async(action,paths)=>{
+      if(action==='cancel')return {};
+      if(action!=='review')throw Error('The documentation fixture cannot delete files');
+      const picked=data.analysis.projects.filter(p=>paths.includes(p.path));
+      return {token:'example',items:picked.slice(0,2),skipped:picked.slice(2).map(p=>({path:p.path,reason:'changed'}))};
+    },
     analyzeStart: async () => {
       if(window.previewBranches){
         const {root}=data.analysis;
@@ -223,7 +229,7 @@ async function capture(language, theme, subdir) {
       })},projects:[
       ['Atlas','node','node_modules',4.7],['Notebooks','python','.venv',2.8],['Website','web','.next',1.5],['Viewer','rust','target',1.2]
     ].map(([name,kind,leaf,n],i)=>({path:path.win32.join(tree.path,name,leaf),project:path.win32.join(tree.path,name),kind,
-      size:gb(n),mtime:Date.now()-(42+i*14)*day})), dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
+      size:gb(n),files:[18420,8160,2160,3200][i],mtime:Date.now()-(42+i*14)*day})), dupCandidates: 6, stats: { files: tree.files, dirs: 3561, bytes: tree.size, ms: 1920 } },
     duplicates: { ok: true, groups, wasted: groups.reduce((n, g) => n + g.size, 0) },
   };
   await win.loadURL('about:blank');
@@ -257,6 +263,11 @@ async function capture(language, theme, subdir) {
     await shot('compatibility', "$('auditProfile').click()", '#profileResults[open]');
     await run("$('profileResults').close()");
     await shot('overview',"selectView('overview')",'#sources');
+    await run(`selectView('analyze'); DWAnalyze.runScan(${JSON.stringify(tree.path)})`);
+    await shot('project-review',`DWAnalyze.switchTab('projects');
+      [...document.querySelectorAll('#anProjects .chk')].slice(0,3).forEach(box=>box.click());
+      $('btnProjRemove').click()`,'#confirm:not([hidden])');
+    await run("$('cNo').click()");
     win.destroy();
     return;
   }

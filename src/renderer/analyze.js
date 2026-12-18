@@ -413,7 +413,7 @@
       const plan=await window.dw.removeProjects('review',paths);
       if(!plan.token) return problem(plan.reason,plan.skipped);
       const total=plan.items.reduce((n,item)=>n+item.size,0);
-      const list=plan.items.map(i=>`<li>${esc(i.path)} · ${esc(bytes(i.size))} · ${i.files}</li>`).join('');
+      const list=plan.items.map(i=>`<li>${esc(i.path)} · ${esc(bytes(i.size))} · ${esc(t('an.proj.fileCount',{n:i.files.toLocaleString(window.DW.lang())}))}</li>`).join('');
       const ok=await window.DW.confirmDialog({
         title:t('an.proj.confirmTitle',{n:plan.items.length,size:bytes(total)}),
         bodyHtml:`<div class="c-warn"><b>${esc(t('an.proj.confirmWarn'))}</b><br>${esc(t('an.proj.confirmBody'))}</div>`+

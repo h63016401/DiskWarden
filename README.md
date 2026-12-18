@@ -1,10 +1,12 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · **Branch version 4.0.0-beta.1** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · **4.0 Beta 1 pre-release** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
-**[Download for Windows](https://github.com/h63016401/DiskWarden/releases/download/v3.7.0/DiskWarden-Setup-3.7.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.7.0) · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+**[Download 3.7.0 stable](https://github.com/h63016401/DiskWarden/releases/download/v3.7.0/DiskWarden-Setup-3.7.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.7.0) · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
+
+**[Download 4.0 Beta 1](https://github.com/h63016401/DiskWarden/releases/download/v4.0.0-beta.1/DiskWarden-Setup-4.0.0-beta.1.exe)** · [Pre-release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v4.0.0-beta.1) · [Side-by-side installation and safeguards](#try-the-40-beta)
 
 ![The 3.x overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
@@ -14,7 +16,7 @@ Upgrade directly from 3.3.1 to 3.7.0. The Windows installer includes the Rust he
 
 ## Try the 4.0 beta
 
-The download above still points to 3.7.0 stable. Stable installations do not automatically switch to the beta. On 3.7.0, stop builds and back up hand-edited files before removing project outputs. New files inside a selected directory may otherwise be removed along with it.
+Install 4.0 Beta 1 manually alongside 3.7.0. The stable updater skips this pre-release. Verify the unsigned installer against the SHA-256 on the pre-release page. Both versions can access the same files, so avoid running cleanup in both at once. On 3.7.0, stop builds and back up hand-edited files before removing project outputs. New files inside a selected directory may otherwise be removed along with it.
 
 | Build | What to use it for | How to run it |
 | --- | --- | --- |
@@ -30,6 +32,10 @@ The download above still points to 3.7.0 stable. Stable installations do not aut
 - Project removal records the selected files and checks their identity again after confirmation. Changes, repositories, links or incomplete inventories block removal of affected data. Only confirmed files and empty directories are removed. **Confirmed project removal is permanent.**
 - Standard cleanup requires matching decisions from the Rust and JavaScript reviewers. Each review is single-use. The beta avoids creating a second weekly task when a 3.x schedule already exists.
 - **Settings → Check 3.x data** inspects local settings, history, tracked folders, snapshots and encrypted recovery records. Keep 3.x installed to restore any items it holds. The beta leaves the original profile and recovery files in place.
+
+In this example, one of three selected folders failed review. The confirmation shows only the two remaining folders with their file counts and sizes.
+
+![Project review excludes one folder and shows the two remaining folders before permanent deletion](docs/img/beta/en/project-review.png)
 
 ![Preview and compatibility controls in beta settings](docs/img/beta/en/settings.png)
 
