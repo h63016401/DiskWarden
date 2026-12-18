@@ -10,6 +10,8 @@
 
 ## 4.0 Beta 分支
 
+安裝驗證使用 `windows-2022` 執行器。Server 2025 的 WebView2 自動化連線有[已回報的相容性問題](https://github.com/actions/runner-images/issues/14738)。工作先依 [Microsoft 的部署說明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) 檢查 WebView2 版本，缺少時只在 GitHub 託管的 Windows 執行器下載並驗證 Microsoft 安裝程式。打包後與安裝後都必須通過 Tauri 介面測試。
+
 這個分支的主要安裝檔使用 `DiskWarden Beta` 和獨立 app ID。`4.0.0-beta.1` 只允許建立預先發行版。正式版仍走 3.x。不要只改版本號就切換正式通道，請先完成 [4.0 驗收](../docs/roadmap/4.0-beta.zh-TW.md) 並確認正式安裝識別碼、更新器、簽章及資料回退路徑。
 
 工作使用 `native/Cargo.lock` 和 `desktop/Cargo.lock`。`npm run dist` 依序建置 Rust 引擎、Tauri 2 唯讀分析器、獨立 ZIP 和 Beta NSIS 安裝檔。`npm run verify:dist` 會測試打包後的 Tauri 程式和 Electron 介面。託管執行器還會從實際安裝位置驗證兩個執行檔。Tauri ZIP 另存為 Actions 產物，不供 3.x 自動更新使用。

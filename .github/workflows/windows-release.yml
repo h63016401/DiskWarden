@@ -19,7 +19,9 @@ permissions:
 jobs:
   build:
     name: Test and package Windows x64
-    runs-on: windows-2025
+    # WebView2's automation port may not open on the Server 2025 image.
+    # https://github.com/actions/runner-images/issues/14738
+    runs-on: windows-2022
     timeout-minutes: 30
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -36,6 +38,10 @@ jobs:
         run: node node_modules/electron/install.js
       - name: Test release policy
         run: node --test .github/scripts/release.test.mjs
+      - name: Verify WebView2 runtime for Tauri UI tests
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./.github/scripts/webview-runtime.ps1
       - name: Verify Windows Rust toolchain
         run: |
           rustup show active-toolchain
@@ -54,6 +60,9 @@ jobs:
           TMP: ${{ runner.temp }}
       - name: Test cancellation during traversal and full hashing
         run: node scripts/benchmark-cancel.cjs
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - name: Test the packaged desktop in an isolated profile
         run: npm run verify:dist
         env:
@@ -61,6 +70,9 @@ jobs:
           TMP: ${{ runner.temp }}
       - name: Install, launch and uninstall on the disposable runner
         timeout-minutes: 6
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         shell: pwsh
         run: ./.github/scripts/test-installer.ps1
       - name: Check installer and packaged sources, then calculate SHA-256
