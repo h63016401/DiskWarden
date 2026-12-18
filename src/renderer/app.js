@@ -789,16 +789,20 @@ async function loadSettings() {
   $('setGrowth').value = s.notifyGrowthGB;
   $('setWatchAI').checked = s.watchAI;
 
-  try {
-    const sched = await window.dw.getSchedule();
-    $('setSched').checked = !!sched.enabled;
-  } catch { /* schtasks unavailable; leave unchecked */ }
-
   $('setUpdates').checked = s.checkUpdates !== false;
 
   applyStaticI18n();
   // The "system default" label is itself translated, so refresh it in place.
   if (sel && sel.options.length) sel.options[0].textContent = t('set.lang.system');
+
+  // Task Scheduler can be slow on first launch. Only its control needs
+  // to wait for the OS. Apply the locale before exposing the settings view.
+  const schedule = $('setSched');
+  schedule.disabled = true;
+  window.dw.getSchedule()
+    .then(s => { schedule.checked = !!s.enabled; })
+    .catch(() => { /* leave the default unchecked */ })
+    .finally(() => { schedule.disabled = false; });
 
   loadCleanHistory();
   window.dw.updateStatus().then((u) => { if (u) paintUpdate(u); }).catch(() => {});

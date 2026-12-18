@@ -48,6 +48,7 @@ try{
   while(Date.now()<deadline){
     ready=await evaluate(`document.readyState==='complete' && document.title==='DiskWarden' &&
       !!window.DW && !!window.dw && !!document.querySelector('#view-overview.on') &&
+      !!document.querySelector('.nav-i[data-view="overview"][aria-current="page"]') &&
       document.querySelector('#setLang')?.options.length>=3`);
     if(ready) break;
     await wait(350);
@@ -60,8 +61,11 @@ try{
     const status=await window.dw.updateStatus();
     document.querySelector('.nav-i[data-view="overview"]').click();
     return {settings,overview:!!document.querySelector('#view-overview.on'),
-      locale:info.resolvedLang===document.documentElement.lang,version:status.current};
+      locale:info.resolvedLang,renderedLocale:document.documentElement.lang,
+      translated:document.querySelector('.nav-i[data-view="settings"] span').textContent===window.DW.t('nav.settings'),
+      version:status.current};
   })()`);
-  assert.deepEqual(state,{settings:true,overview:true,locale:true,version});
+  assert.ok(['en','zh-TW'].includes(state.locale));
+  assert.deepEqual(state,{settings:true,overview:true,locale:state.locale,renderedLocale:state.locale,translated:true,version});
   console.log('Verified installed version, renderer, settings IPC and overview navigation',version);
 } finally { ws.terminate(); }
