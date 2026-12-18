@@ -161,5 +161,5 @@ test('the Electron bridge retains 3.x names and preview exposes exactly the audi
   const caps=JSON.parse(readFileSync('desktop/capabilities/main.json','utf8'));
   assert.equal(caps.remote,undefined);
   assert.deepEqual(caps.windows,['main']);
-  assert.deepEqual(caps.permissions.slice().sort(),['choose','drives','start','control','tree','duplicates','initial','reveal','ready','to-tray'].map(s=>'allow-'+s).sort());
+  assert.deepEqual(caps.permissions.slice().sort(),['inventory','choose','drives','start','control','tree','duplicates','initial','reveal','ready','to-tray'].map(s=>'allow-'+s).sort());
 });

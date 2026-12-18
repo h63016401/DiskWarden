@@ -1,7 +1,10 @@
 'use strict';
 const {invoke,Channel}=window.__TAURI__?.core||{invoke:window.benchInvoke,Channel:class {}};
+const launch=document.getElementById('launch');
+let initialState=launch.content.textContent.startsWith('{')?JSON.parse(launch.content.textContent):invoke('initial');
+launch.remove();
 const $=id=>document.getElementById(id);
-const desktop={glyph:name=>`<i class="glyph" style="--icon:url('assets/ui/${name}.svg')" aria-hidden="true"></i>`,paintTrend(){}};
+const desktop={glyph:name=>`<img class="preview-icon" width="19" height="19" alt="" src="assets/ui/${name}.svg">`,paintTrend(){}};
 const labels={
   intro:['找出佔用空間的資料夾','See where your space goes'],
   introCopy:['選擇資料夾或本機磁碟，查看用量、重複檔和專案產物。快照僅保留在這次工作階段，預覽版不會清理檔案。','Choose a local drive or folder to explore usage, duplicate files and build outputs. Snapshots last for this session. This preview cannot remove files.'],
@@ -10,7 +13,17 @@ const labels={
   dark:['深色模式','Dark mode'],motion:['減少動態效果','Reduce motion'],animate:['開啟動畫','Enable motion'],
   denied:['無法讀取這個位置，請重新選擇本機資料夾。','Select a readable local folder.'],
   failed:['操作未完成，請重新選擇資料夾。','Operation interrupted. Choose the folder again.'],
-  cancelHash:['取消比對','Cancel comparison']
+  cancelHash:['取消比對','Cancel comparison'],
+  appList:['應用程式','Apps'], cacheList:['快取用量','Caches'],
+  appsHeading:['已安裝的應用程式','Installed applications'],
+  cacheHeading:['快取空間用量','Cache usage'],
+  appsHint:['顯示 Windows 登錄的估計容量。要解除安裝或檢查殘留，請回到 Beta 主程式。','Sizes are estimates from Windows. Use the beta app to uninstall or inspect leftovers.'],
+  cacheHint:['顯示目前使用者的快取容量。實際可清理量需在 Beta 主程式重新掃描及確認。','These are current-user cache sizes. Review the eligible files in the beta app before cleaning.'],
+  nameOrPublisher:['搜尋名稱或發行者','Search name or publisher'],filterCache:['搜尋快取名稱','Search caches'],
+  refreshList:['重新整理','Refresh'],all:['全部','All'],scope:['篩選範圍','Filter results'],
+  loading:['正在讀取本機資料…','Reading local inventory…'],
+  empty:['沒有符合的項目。','No matching items.'],unknown:['未提供','Not reported'],
+  listed:['項目','items'],measured:['已完整量測','Fully measured'],partial:['部分量測','Partial']
 };
 let lang=localStorage.lang||(/^zh/i.test(navigator.language)?'zh-TW':'en');
 let theme=localStorage.theme||'dark', reduced=localStorage.motion==='reduce';
@@ -62,10 +75,11 @@ function respond(data,restore=false){
   const from=active.at(-2)?.id,to=active.at(-1).id;
   for(const item of [...data.largest,...data.projects])item.protected=true;
   data.extensions=data.types.map(([ext,size,count])=>({ext,size,count,kind:EXT_TO_KIND.get(ext)||'other'}));
-  $('activity').textContent=data.stats.files.toLocaleString()+' · '+bytes(data.stats.bytes)+' · '+data.stats.ms+' ms';
+  $('activity').textContent=(data.stats.files<1000?String(data.stats.files):data.stats.files.toLocaleString(lang))+' · '+bytes(data.stats.bytes)+' · '+data.stats.ms+' ms';
   return {...data,from,to,snapshots:snapshots(),diff:compare(from,to,false),recentRoots:[...recent]};
 }
 window.dw=Object.freeze({
+  readOnly:true,
   pickFolder:()=>invoke('choose').catch(()=>{showBanner(local('denied'));return null;}),
   analyzeDrives:()=>invoke('drives'),
   analyzeStart:async root=>{
@@ -117,7 +131,7 @@ function paint(){
   document.querySelectorAll('[data-i18n-title]').forEach(el=>{
     el.title=t(el.dataset.i18nTitle);el.setAttribute('aria-label',el.title);
   });
-  for(const id of ['intro','introCopy','readonly','engine','minimize','cancelHash'])$(id).textContent=local(id);
+  for(const id of ['intro','introCopy','readonly','engine','minimize','cancelHash','appList','cacheList','refreshList'])$(id).textContent=local(id);
   $('language').textContent=lang==='en'?'繁體中文':'English';
   $('theme').textContent=local(theme==='dark'?'theme':'dark');
   $('motion').textContent=local(reduced?'animate':'motion');
@@ -134,10 +148,83 @@ const stop=document.createElement('button');
 stop.hidden=true;stop.id='cancelHash';stop.className='btn ghost small';
 stop.onclick=()=>dw.analyzeCancel();
 $('btnFindDupes').after(stop);
+const listState={kind:'',rows:[],pending:false};
+function renderInventory(rows){
+  const apps=listState.kind==='apps';
+  const filter=$('filterList').value.trim().toLowerCase(),scope=$('filterScope').value;
+  const visible=rows.filter(row=>{
+    const label=apps?[row.name,row.publisher].join(' '):t('item.'+row.id);
+    return label.toLowerCase().includes(filter) && (scope==='all' ||
+      (apps?(scope==='running'?row.running:scope==='user'?row.scope==='user':row.scope!=='user'):
+      scope==='measured'?!row.partial:row.partial));
+  });
+  const total=visible.reduce((n,r)=>n+(apps?r.size:r.bytes),0);
+  $('listCount').textContent=visible.length?visible.length+' '+local('listed')+' · '+bytes(total):local('empty');
+  const wrap=$('inventoryRows');
+  wrap.innerHTML=visible.map(r=>{
+    const title=apps?r.name:t('item.'+r.id);
+    const detail=apps?[r.publisher,r.version,t(r.scope==='user'?'apps.user':'apps.machine')].filter(Boolean).join(' · '):
+      lang==='en'&&r.files===1?'1 file':t('an.filesN',{n:r.files.toLocaleString(lang)});
+    const mark=apps?(r.running?t('apps.inUse'):''):(r.partial?local('partial'):'');
+    return `<div class="inv-item">${desktop.glyph(apps?'package':'folder')}<span><b>${esc(title)}</b>
+      <small>${esc(detail)}</small></span><em class="${apps?'live':'partial'}">${esc(mark)}</em>
+      <strong class="mono">${apps?(r.size?bytes(r.size):local('unknown')):(r.partial?'≥ ':'')+bytes(r.bytes)}</strong></div>`;
+  }).join('');
+  wrap.scrollTop=0;
+}
+async function loadInventory(){
+  if(listState.pending)return;
+  listState.pending=true;
+  const kind=listState.kind;
+  $('refreshList').disabled=true;
+  $('cacheList').disabled=$('appList').disabled=true;
+  $('listCount').textContent=local('loading');
+  $('inventoryRows').replaceChildren();
+  try{
+    const rows=await invoke('inventory',{kind});
+    if(!$('inventory').open)return;
+    if(!Array.isArray(rows))throw Error('invalid inventory');
+    listState.rows=rows;
+    renderInventory(rows);
+  }catch{
+    listState.rows=[];$('listCount').textContent=local('failed');
+  }finally{
+    listState.pending=false;
+    $('refreshList').disabled=false;
+    $('cacheList').disabled=$('appList').disabled=false;
+    if(!$('inventory').open){listState.rows=[];$('inventoryRows').replaceChildren();}
+  }
+}
+function openInventory(kind){
+  const apps=kind==='apps';
+  listState.kind=kind;
+  $('listHeading').textContent=local(apps?'appsHeading':'cacheHeading');
+  $('listHint').textContent=local(apps?'appsHint':'cacheHint');
+  const input=$('filterList');
+  input.value='';input.placeholder=local(apps?'nameOrPublisher':'filterCache');
+  input.setAttribute('aria-label',input.placeholder);
+  const modes=apps?[['all',local('all')],['running',t('apps.inUse')],['user',t('apps.user')],['machine',t('apps.machine')]]:
+    ['all','measured','partial'].map(key=>[key,local(key)]);
+  $('filterScope').setAttribute('aria-label',local('scope'));
+  $('filterScope').replaceChildren(...modes.map(([id,text])=>new Option(text,id)));
+  $('inventory').showModal();
+  input.focus();
+  loadInventory();
+}
+$('inventory').onclose=()=>{listState.rows=[];$('inventoryRows').replaceChildren();};
+$('cacheList').onclick=()=>openInventory('cache');
+$('appList').onclick=()=>openInventory('apps');
+$('refreshList').onclick=loadInventory;
+$('dismissList').onclick=()=>$('inventory').close();
+$('filterList').oninput=$('filterScope').onchange=()=>{if(!listState.pending)renderInventory(listState.rows);};
 DWAnalyze.wire();
 paint();
 (async()=>{
-  const [startup]=await Promise.all([invoke('initial'),invoke('ready')]);
+  const startup=await initialState;
+  initialState=null;
+  const shown=invoke('ready');
+  performance.mark('dw-shell-ready');
+  if(startup.failed)showBanner(local('denied'));
   document.body.dataset.ready='true';
   if(startup.ui){
     const stored=JSON.parse(startup.ui);
@@ -147,4 +234,6 @@ paint();
   restored=startup.last;
   const root=startup.path||restored?.root?.path;
   if(root)await DWAnalyze.runScan(root);
+  performance.mark('dw-first-view');
+  await shown;
 })();

@@ -1,12 +1,12 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-[English](README.md) · **繁體中文**　|　**3.7.0 正式版** · **4.0 Beta 1 預先發行版** · Windows x64
+[English](README.md) · **繁體中文**　|　**3.7.0 正式版** · **4.0 Beta 2 預先發行版** · Windows x64
 
 找出 Windows 磁碟空間花在哪裡，從同一個視窗檢閱 Docker 與 WSL、開發環境、Windows 暫存檔和 AI 工具資料。也可以解除安裝應用程式，檢查殘留檔案。
 
 **[下載 3.7.0 正式版](https://github.com/h63016401/DiskWarden/releases/download/v3.7.0/DiskWarden-Setup-3.7.0.exe)** · [版本說明與 SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.7.0) · [清理疑難排解](#掃描後無法清理時) · [安裝與更新](#安裝與更新) · [解除安裝與殘留掃描](#解除安裝與殘留掃描) · [AI 空間管理](#ai-空間管理) · [成長警示](#歷史與監控) · [空間分析](#空間分析)
 
-想試用新版？**[下載 4.0 Beta 1 安裝檔](https://github.com/h63016401/DiskWarden/releases/download/v4.0.0-beta.1/DiskWarden-Setup-4.0.0-beta.1.exe)** · [預先發行說明與 SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v4.0.0-beta.1) · [並存安裝與安全檢查](#試用-40-beta)
+想試用新版？**[下載 4.0 Beta 2 安裝檔](https://github.com/h63016401/DiskWarden/releases/download/v4.0.0-beta.2/DiskWarden-Setup-4.0.0-beta.2.exe)** · [預先發行說明與 SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v4.0.0-beta.2) · [並存安裝與安全檢查](#試用-40-beta)
 
 ![3.x 總覽。左側是導覽列，右側依序顯示可回收空間、近 30 天趨勢與四類空間來源](docs/img/overview.png)
 
@@ -16,12 +16,29 @@
 
 ## 試用 4.0 Beta
 
-4.0 Beta 1 須手動安裝，可與 3.7.0 並存。安裝檔未簽章，請先核對預先發行頁的 SHA-256。兩版會存取同一台電腦上的檔案，請避免同時執行清理。若正在使用 3.7.0，整理專案前請先停止建置並備份手動放進產物目錄的檔案，避免掃描後新增的資料跟著目錄被移除。
+**從 Beta 1 更新**　按「設定 → 立即檢查 → 更新並重新啟動」。使用 3.7.0 正式版時，請手動下載 Beta 2，兩版可以並存。安裝檔未簽章，請先核對發行頁的 SHA-256。兩版仍會操作同一台電腦的資料，請避免同時清理。
+
+### 哪裡和 3.7.0 一樣？
+
+完整主程式沿用 3.7.0 的側欄、首頁、清理檢閱和應用程式管理，保留原有應用程式圖示。設定頁多了「開啟預覽版」及「檢查舊版資料」。Tauri 預覽是獨立的唯讀視窗，使用精簡工具列。
+
+![Beta 1 提示可升級至 Beta 2，原有側欄與首頁配置維持不變](docs/img/beta/update.png)
+
+### Beta 2 的新功能
+
+- **啟動**　指定資料夾啟動時，Rust 會在 WebView2 建立視窗時開始掃描。上次未開啟的分頁會等到選取時才建立清單。新設定檔的首張圖中位數從 404 降至 368 毫秒，仍比同輪 Electron 對照慢 21.3%，尚未達到 10% 的目標。[測量方法、數據與限制](docs/roadmap/4.0-beta2.zh-TW.md)
+- **清理**　Chrome、Edge、GPU、npm、Yarn、pip、uv、NuGet HTTP 及 Go 建置快取改由 Rust 核對並移除已確認的檔案。變動、連結、使用中和無法驗證的檔案會保留。若清理中斷，請重新掃描，程式不會重播刪除動作。
+- **應用程式**　完整主程式優先採用 Rust 讀取已安裝清單。執行移除前仍會重新核對 Windows 登錄資料。若原生讀取失敗，主程式會改用原有查詢方式。
+- **Tauri 預覽**　按「快取用量」查看容量和檔案數，或按「應用程式」依名稱、發行者、執行狀態及安裝範圍篩選。容量是量測值或 Windows 的估計值，實際可清理量請在主程式重新檢閱。預覽版不會執行移除。
+
+![唯讀預覽的快取用量和量測篩選](docs/img/beta/caches.png)
+
+![唯讀預覽的應用程式清單，以範例資料示範執行中標記及搜尋](docs/img/beta/applications.png)
 
 | 版本 | 適用情境 | 使用方式 |
 | --- | --- | --- |
-| DiskWarden Beta 4.0.0-beta.1 | 完整清理、應用程式管理、AI、Docker 與 WSL | 使用 `DiskWarden-Setup-4.0.0-beta.1.exe`。沿用 Electron 主視窗與 Rust 掃描核心。Beta 使用獨立設定和復原區，預設不開機啟動。 |
-| DiskWarden Preview 4.0.0-alpha.1 | 用 Tauri 2 試用唯讀分析、子樹、重複檔和快照比較 | 在 Beta 按「設定 → 開啟預覽版」，或將預覽版 ZIP 整份解壓後開啟 `diskwarden-preview.exe`。需 WebView2。退出程式後不保留快照。 |
+| DiskWarden Beta 4.0.0-beta.2 | 完整清理、應用程式管理、AI、Docker 與 WSL | 使用 `DiskWarden-Setup-4.0.0-beta.2.exe`。沿用 Electron 主視窗與 Rust 掃描核心。Beta 使用獨立設定和復原區，預設不開機啟動。 |
+| DiskWarden Preview 4.0.0-alpha.2 | 用 Tauri 2 查看快取、應用程式、重複檔與快照 | 在 Beta 按「設定 → 開啟預覽版」，或將預覽版 ZIP 整份解壓後開啟 `diskwarden-preview.exe`。需 WebView2。退出程式後不保留快照。 |
 
 預覽版可按「縮到系統匣」釋放閒置視窗。點選系統匣圖示會重建畫面，取回本次工作階段的分析和快照。程式仍在掃描或快照太大時會保留視窗。
 
@@ -322,6 +339,8 @@ Rust 根據實際檔案識別碼統計各模型版本的共用權重，同一份
 
 ## 建置與測試
 
+執行 `npm run benchmark:startup` 與 `npm run benchmark:apps` 比較啟動時間與清單讀取時間。`npm run shoot -- --beta` 以範例資料更新主程式截圖。
+
 本分支需要 [Windows 的 Tauri 建置環境](https://v2.tauri.app/start/prerequisites/)。`npm run dist` 會一併建立完整 Beta 安裝檔和獨立的 Tauri 預覽 ZIP。`npm run preview:build` 可只編譯預覽版，接著執行 `npm run preview:verify` 驗證 WebView2。`npm run benchmark:roadmap` 會測量重複檔及不同目錄分布的掃描時間。
 
 `npm run benchmark:native` 會在暫存目錄建立 4,096 個測試檔，比較背景取樣、完整量測和兩種空間分析的耗時。[測試結果與 4.0 架構評估](docs/roadmap/4.0-tauri.zh-TW.md) 記錄了測試方式與遷移條件。
@@ -335,7 +354,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-`npm run dist` 只在本機建立 `dist/DiskWarden-Setup-4.0.0-beta.1.exe`。`verify:dist` 會在隔離設定檔載入打包後的介面。`verify:all` 包含快取變動、診斷資料篩選、應用程式解除安裝、AI 保護規則、更新、虛擬磁碟壓縮、視覺、語言、分析及桌面流程。可單獨執行 `npm run verify:updates`，它會測試下載與驗證並攔截最後的安裝重啟。執行 `npm run shoot` 可用範例資料重建本頁截圖。程式會嘗試從本機擷取固定範例程式的圖示，不會把實際清單、使用者路徑或容量帶進截圖。
+`npm run dist` 只在本機建立 `dist/DiskWarden-Setup-4.0.0-beta.2.exe`。`verify:dist` 會在隔離設定檔載入打包後的介面。`verify:all` 包含快取變動、診斷資料篩選、應用程式解除安裝、AI 保護規則、更新、虛擬磁碟壓縮、視覺、語言、分析及桌面流程。可單獨執行 `npm run verify:updates`，它會測試下載與驗證並攔截最後的安裝重啟。執行 `npm run shoot` 可用範例資料重建本頁截圖。程式會嘗試從本機擷取固定範例程式的圖示，不會把實際清單、使用者路徑或容量帶進截圖。
 
 <details>
 <summary>個別測試與開發注意事項</summary>

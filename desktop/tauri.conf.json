@@ -1,6 +1,6 @@
 {
   "productName": "DiskWarden Preview",
-  "version": "4.0.0-alpha.1",
+  "version": "4.0.0-alpha.2",
   "identifier": "com.chihhao.diskwarden.preview",
   "build": {
     "frontendDist": "web"
@@ -15,6 +15,7 @@
         "height": 740,
         "minWidth": 950,
         "minHeight": 640,
+        "create": false,
         "visible": false
       }
     ],

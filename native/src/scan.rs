@@ -251,7 +251,6 @@ pub fn attributes(req: &Value) -> Option<Value> {
 // An exact 100-nanosecond change time is needed for the main process to
 // re-verify identity with lstat. JSON numbers would lose low bits.
 fn describe(p: &Path) -> Option<Value> {
-    use windows_sys::Win32::Storage::FileSystem::{FileBasicInfo, FILE_BASIC_INFO};
     let attr = fs::symlink_metadata(p).ok()?.file_attributes();
     if attr & (REMOTE | REPARSE) != 0 {
         return Some(json!({"skip":true,"flags":attr}));
@@ -264,8 +263,14 @@ fn describe(p: &Path) -> Option<Value> {
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(p)
         .ok()?;
-    let raw = identity(&file)?;
-    let state = standard(&file)?;
+    describe_handle(&file)
+}
+
+// The write-capable helper must compare metadata on the same handle it uses.
+pub fn describe_handle(file: &File) -> Option<Value> {
+    use windows_sys::Win32::Storage::FileSystem::{FileBasicInfo, FILE_BASIC_INFO};
+    let raw = identity(file)?;
+    let state = standard(file)?;
     let mut info = FILE_BASIC_INFO::default();
     let ok = unsafe {
         GetFileInformationByHandleEx(

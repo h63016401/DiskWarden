@@ -75,6 +75,16 @@ jobs:
           TMP: ${{ runner.temp }}
         shell: pwsh
         run: ./.github/scripts/test-installer.ps1
+      - name: Upgrade the published Beta 1 installation and verify settings
+        timeout-minutes: 8
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        shell: pwsh
+        run: |
+          if ((Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version -eq '4.0.0-beta.2') {
+            ./.github/scripts/test-installer.ps1 -UpgradeFromBeta1
+          }
       - name: Check installer and packaged sources, then calculate SHA-256
         run: node .github/scripts/package.mjs
       - name: Store the isolated read-only Tauri preview

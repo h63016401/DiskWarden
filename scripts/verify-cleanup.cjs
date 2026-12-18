@@ -61,6 +61,7 @@ test('a changing Chrome cache does not block the shader cache or delete new file
   assert.equal(chosen.length,2);
   const batch=await cleaner.runBatch(chosen);
   assert.equal(batch.freed,8);
+  assert.ok(batch.results.every(row=>row.engine==='rust'));
   assert.equal(batch.results[1].noteVars.changed,2);
   for(const file of [gpu,chrome]) await assert.rejects(fs.access(file),{code:'ENOENT'});
   assert.equal(await fs.readFile(changed,'utf8'),'abcd');
@@ -161,4 +162,72 @@ test('developer caches require the same exact inventory as Windows and refuse re
   assert.equal(await fs.readFile(changed,'utf8'),'replacement');
   assert.equal(await fs.readFile(after,'utf8'),'1234');
   assert.equal((await cleaner.runItem(row)).ok,false);
+});
+
+test('native cache mode rejects paths outside its catalog, links and stale identities',windows,async t=>{
+  const {write,measure,folder,root}=await fixture(t);
+  const target='browser.edge';
+  const safe=await write(target,'ok');
+  const swap=await write(target,'replace');
+  const redirected=await write(target,'branch/inside');
+  const hard=await write(target,'linked');
+  const before=await measure(target);
+  await fs.rename(swap,swap+'.old');
+  await fs.writeFile(swap,'abcd');
+  await fs.link(hard,path.join(root,'alias'));
+  const outside=path.join(root,'elsewhere');
+  await fs.rename(path.dirname(redirected),outside);
+  await fs.symlink(outside,path.dirname(redirected),'junction');
+  const helper=require('../src/main/native');
+  const key=files.fingerprint(await fs.lstat(safe,{bigint:true}));
+  const hex=Buffer.from(key,'base64').toString('hex');
+  const batch={target,rows:[[0,'ok',hex]]};
+  assert.equal(await helper.once('removeReviewed',batch),null);
+  const w=helper.worker(null,'reviewed-cache');
+  try{
+    for(const malformed of [{target:'unlisted',rows:batch.rows},{...batch,root:folder(target)},
+      {target,rows:[[0,safe,hex]]},{target,rows:[[0,'ok',hex],[0,'..\\evil',hex]]}]){
+      assert.equal(await w.request('removeReviewed',malformed),null);
+      assert.equal(await fs.readFile(safe,'utf8'),'1234');
+    }
+  }finally{w.close();}
+  const result=await cleaner.runItem(before);
+  assert.equal(result.engine,'rust');
+  assert.equal(result.noteVars.n,1);
+  assert.equal(result.noteVars.changed,3);
+  await assert.rejects(fs.access(safe),{code:'ENOENT'});
+  assert.equal(await fs.readFile(swap,'utf8'),'abcd');
+  assert.equal(await fs.readFile(redirected,'utf8'),'1234');
+  assert.equal(await fs.readFile(hard,'utf8'),'1234');
+});
+
+test('Windows exclusive lock survives native cleanup and other files proceed',windows,async t=>{
+  const {write,measure}=await fixture(t);
+  const locked=await write('dev.pip','locked.bin');
+  const plain=await write('dev.pip','unlocked.bin');
+  const item=await measure('dev.pip');
+  const ps=require('node:child_process').spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    '$ErrorActionPreference="Stop";$f=[IO.File]::Open($env:DW_TEMP_LOCK,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None);try{[Console]::WriteLine("ready");[void][Console]::ReadLine()}finally{$f.Dispose()}'],
+    {env:{...process.env,DW_TEMP_LOCK:locked},windowsHide:true,stdio:['pipe','pipe','inherit'],timeout:25000});
+  const {once}=require('node:events');
+  const done=once(ps,'exit');
+  try{
+    const [ready]=await Promise.race([once(ps.stdout,'data'),done]);
+    assert.equal(String(ready).trim(),'ready');
+    const r=await cleaner.runItem(item);
+    assert.equal(r.engine,'rust');assert.equal(r.noteVars.locked,1);assert.equal(r.freed,4);
+  }finally{ps.stdin.end('release\n');await done;}
+  assert.equal(await fs.readFile(locked,'utf8'),'1234');
+  await assert.rejects(fs.access(plain),{code:'ENOENT'});
+});
+test('indeterminate helper outcome is never replayed through Node',windows,async t=>{
+  const {write,measure}=await fixture(t);
+  const file=await write('dev.yarn','cache');
+  const item=await measure('dev.yarn');
+  t.mock.method(require('../src/main/native'),'worker',()=>({request:async()=>undefined,close(){}}));
+  const r=await cleaner.runItem(item);
+  assert.equal(r.ok,false);
+  assert.equal(r.noteKey,'repair.interrupted');
+  assert.equal((await cleaner.runItem(item)).ok,false);
+  assert.equal(await fs.readFile(file,'utf8'),'1234');
 });

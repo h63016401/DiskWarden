@@ -21,3 +21,27 @@ footer{border-top:1px solid var(--line);font-size:12px;color:var(--dim);justify-
 @media(prefers-reduced-motion:no-preference){html:not([data-motion=reduce]) .radial{animation:previewIn .5s ease-out both}}
 @keyframes previewIn{from{opacity:0;transform:rotate(-45deg) scale(.9)}to{opacity:1;transform:rotate(-24deg) scale(1)}}
 @media(max-width:990px){.toolbar{gap:6px}.mode{padding-left:8px}#welcome{gap:32px}}
+.tool-divider{height:20px;width:1px;background:var(--line2)}
+#inventory{width:min(740px,93vw);max-width:none;max-height:90vh;background:var(--s1);color:var(--ink);border:1px solid var(--line2);border-radius:14px;margin:auto;padding:22px;box-shadow:0 14px 48px #0004}
+#inventory::backdrop{background:#05070b94;backdrop-filter:blur(4px)}
+#inventory header,.listFilters,.inv-item{display:flex;align-items:center;gap:12px}
+#inventory header{justify-content:space-between;align-items:flex-start}
+#inventory header button{flex-shrink:0}
+#inventory h2{font-size:20px}
+#inventory p{font-size:13px;color:var(--dim);line-height:1.6;max-width:525px;margin:6px 0 16px}
+.listFilters input,.listFilters select{border:1px solid var(--line2);border-radius:7px;background:var(--canvas);padding:8px 11px;color:var(--ink);font-size:14px}
+.listFilters input{flex:1}
+.listFilters select{min-width:132px}
+#listCount{font-size:13px;color:var(--dim);margin:16px 0 10px}
+#inventoryRows{max-height:49vh;overflow-y:auto}
+.inv-item{border-top:1px solid var(--line);padding:11px 7px;font-size:14px}
+.preview-icon{display:block;flex:none}
+.inv-item .preview-icon{width:21px;height:21px}
+[data-theme="light"] .preview-icon{filter:brightness(.65)}
+.inv-item span{flex:1;min-width:0}
+.inv-item small,.inv-item b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inv-item small{margin-top:4px;color:var(--dim);font-size:12px}
+.inv-item em{font-style:normal;color:var(--teal);font-size:12px}
+.inv-item em.partial{color:var(--warn)}
+.inv-item strong{text-align:right;min-width:95px;font-size:13px}
+@media(max-width:1050px){.toolbar{padding:0 13px;gap:6px}.toolbar .btn{padding:6px 9px;font-size:13px}.toolbar .mode{display:none}}

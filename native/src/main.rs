@@ -1,3 +1,4 @@
+mod cache;
 use diskwarden_native::dispatch;
 use serde_json::Value;
 use std::io::{self, BufRead, Write};
@@ -61,10 +62,15 @@ fn main() {
         return;
     }
     let mut out = io::BufWriter::new(io::stdout().lock());
+    let cleaning = std::env::args().nth(1).as_deref() == Some("--reviewed-cache");
     for line in io::stdin().lock().lines().map_while(Result::ok) {
-        let response = serde_json::from_str::<Value>(&line)
-            .ok()
-            .and_then(|input| dispatch(&input));
+        let response = serde_json::from_str::<Value>(&line).ok().and_then(|input| {
+            if cleaning {
+                cache::batch(input)
+            } else {
+                dispatch(&input)
+            }
+        });
         if serde_json::to_writer(&mut out, &response).is_err()
             || out.write_all(b"\n").and_then(|_| out.flush()).is_err()
         {

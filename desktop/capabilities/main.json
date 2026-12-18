@@ -5,6 +5,7 @@
     "main"
   ],
   "permissions": [
+    "allow-inventory",
     "allow-choose",
     "allow-drives",
     "allow-start",

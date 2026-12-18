@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DiskWarden Preview</title>
+<link rel="icon" href="data:,">
+
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="analyze.css">
@@ -12,11 +14,15 @@
 <link rel="stylesheet" href="preview.css">
 </head>
 <body>
+<template id="launch">DW_INITIAL_STATE</template>
 <div class="preview">
 <header class="toolbar">
   <img src="assets/icon.svg" width="30" height="30" alt="">
   <strong>DiskWarden</strong><span class="build">4.0 Preview</span>
   <span id="readonly" class="mode"></span><span class="sp"></span>
+  <button type="button" class="btn ghost small" id="cacheList"></button>
+  <button type="button" class="btn ghost small" id="appList"></button>
+  <span class="tool-divider"></span>
   <button type="button" class="btn ghost small" id="language"></button>
   <button type="button" class="btn ghost small" id="theme"></button>
   <button type="button" class="btn ghost small" id="motion"></button>
@@ -34,6 +40,18 @@
 </main>
 <footer><span id="engine"></span><span id="activity" class="mono" role="status"></span></footer>
 </div>
+<dialog id="inventory" aria-labelledby="listHeading">
+  <header><div><h2 id="listHeading"></h2><p id="listHint"></p></div>
+    <button type="button" id="dismissList" class="btn ghost small" data-i18n="btn.done"></button>
+  </header>
+  <div class="listFilters">
+    <input type="search" id="filterList" autocomplete="off">
+    <select id="filterScope"></select>
+    <button type="button" id="refreshList" class="btn ghost small"></button>
+  </div>
+  <div id="listCount" role="status"></div>
+  <div id="inventoryRows" tabindex="0"></div>
+</dialog>
 <!-- DIALOGS -->
 <script src="shared.js"></script>
 <script src="sunburst.js"></script>

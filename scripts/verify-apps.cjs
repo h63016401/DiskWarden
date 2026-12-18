@@ -380,3 +380,36 @@ test('self, hidden and non-removable entries stay off the list',async t=>{
     assert.equal((await fixture(t,props)).item,undefined);
   }
 });
+test('native inventory never grants permission after registration changes',async t=>{
+  const {io,raw,state}=await fixture(t);
+  const items=structuredClone([raw]);
+  io.listNative=async()=>items;
+  const service=createApps(io);
+  const row=(await service.list()).items[0];
+  assert.equal(row.name,raw.name);
+  assert.equal(row.command,undefined);
+  state.rows[0].command='other.exe';
+  assert.equal((await service.uninstall(row.id)).error,'stale');
+  assert.equal(state.commands.length,0);
+});
+test('a failed native inventory uses an independent complete Windows inventory',async t=>{
+  const {io,raw}=await fixture(t);
+  io.listNative=async()=>{throw Error('incomplete');};
+  const result=await createApps(io).list();
+  assert.equal(result.items[0].name,raw.name);
+});
+test('the native reader returns all registration fields from Windows',{skip:process.platform!=='win32'},async()=>{
+  const io=require('../src/main/windows-apps').windowsApps();
+  const native=await io.listNative();
+  assert.ok(Array.isArray(native),'native inventory must return an array');
+  assert.ok(native.length>0);
+  const previous=await io.read();
+  const index=new Map(previous.map(row=>[row.scope+'|'+row.key,row]));
+  // Do not print locally installed applications or registry values in test logs.
+  assert.equal(native.length,previous.length);
+  for(const row of native){
+    const old=index.get(row.scope+'|'+row.key);
+    assert.ok(old,'The registry inventory changed during the test');
+    for(const field of Object.keys(row))assert.ok(old[field]===row[field],'Different ARP field '+field);
+  }
+});

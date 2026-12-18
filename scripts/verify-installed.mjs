@@ -67,5 +67,10 @@ try{
   })()`);
   assert.ok(['en','zh-TW'].includes(state.locale));
   assert.deepEqual(state,{settings:true,overview:true,locale:state.locale,renderedLocale:state.locale,translated:true,version});
+  if(process.env.DW_VERIFY_BETA_UPGRADE==='1'){
+    const retained=await evaluate(`window.dw.getSettings().then(s=>[s.resolvedLang,s.resolvedTheme,s.notifyGrowthGB,s.autoLaunch])`);
+    assert.deepEqual(retained,['zh-TW','light',7.5,false]);
+    console.log('Verified retained language, theme, threshold and startup preference');
+  }
   console.log('Verified installed version, renderer, settings IPC and overview navigation',version);
 } finally { ws.terminate(); }

@@ -1,4 +1,5 @@
 # Only a disposable GitHub-hosted Windows job may perform a real installation.
+param([switch]$UpgradeFromBeta1)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Installer test requires a disposable GitHub-hosted Windows runner.'
@@ -18,6 +19,26 @@ if ((Test-Path -LiteralPath $target) -or (Get-Process -Name $product -ErrorActio
     (Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object DisplayName -eq $product)) {
     throw 'Existing installation or process'
 }
+if ($UpgradeFromBeta1) {
+    if ($product -ne 'DiskWarden Beta' -or $version -ne '4.0.0-beta.2') {throw 'Unexpected upgrade rehearsal target'}
+    $old=Join-Path $env:RUNNER_TEMP 'DiskWarden-Setup-4.0.0-beta.1.exe'
+    Invoke-WebRequest -Uri 'https://github.com/h63016401/DiskWarden/releases/download/v4.0.0-beta.1/DiskWarden-Setup-4.0.0-beta.1.exe' -OutFile $old -TimeoutSec 120
+    if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash -ne '2d890243ac7837d934ae87bdc153915db778a486b09aea466420596ddcd2f5fc') {
+        throw 'Published Beta 1 checksum mismatch'
+    }
+    $first=Start-Process -FilePath $old -ArgumentList "/S /currentuser /D=$target" -WindowStyle Hidden -Wait -PassThru
+    if ($first.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Beta 1 installation failed' }
+    $priorHash=(Get-FileHash -LiteralPath (Join-Path $target 'resources\app.asar')).Hash
+    # Confirm user data survives the upgrade. The disposable runner owns this
+    # profile and the test never writes to the stable product's directories.
+    $betaData=Join-Path $env:APPDATA 'DiskWarden Beta'
+    New-Item -ItemType Directory -Force -Path $betaData | Out-Null
+    $settingsPath=Join-Path $betaData 'settings.json'
+    Set-Content -LiteralPath $settingsPath -Value '{"language":"zh-TW","theme":"light","autoLaunch":false,"checkUpdates":false,"notifyGrowthGB":7.5}' -Encoding utf8NoBOM
+    $settingsHash=(Get-FileHash -LiteralPath $settingsPath).Hash
+    $env:DW_VERIFY_BETA_UPGRADE='1'
+    Write-Output 'Installed verified public Beta 1 and staged independent settings'
+}
 $install=Start-Process -FilePath $setup -ArgumentList "/S /currentuser /D=$target" -WindowStyle Hidden -Wait -PassThru
 if ($install.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $uninstall)) {
     throw "Install failed ($($install.ExitCode))"
@@ -28,6 +49,11 @@ foreach ($file in $files) {
         (Get-FileHash -LiteralPath (Join-Path 'dist\win-unpacked' $file)).Hash) {
         throw "Installed file mismatch $file"
     }
+}
+if ($UpgradeFromBeta1) {
+    if ((Get-FileHash -LiteralPath (Join-Path $target 'resources\app.asar')).Hash -eq $priorHash) {throw 'Old package was not replaced'}
+    if ((Get-FileHash -LiteralPath $settingsPath).Hash -ne $settingsHash) {throw 'Upgrade changed stored settings'}
+    Write-Output 'Verified upgrade replaced Beta 1 and kept the beta profile'
 }
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()

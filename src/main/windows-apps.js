@@ -158,7 +158,23 @@ function windowsApps(shell) {
     user, programs:[user,e.ProgramFiles,e['ProgramFiles(x86)']].filter(Boolean),
     stores:{ roaming:e.APPDATA, local:e.LOCALAPPDATA, low:path.join(e.USERPROFILE,'AppData','LocalLow'), shared:e.ProgramData },
     msiexec:path.join(system32,'msiexec.exe'),
+    // The first list is accelerated. Actions always re-read via the
+    // independent Windows adapter and compare registration before writing.
     read:() => query(inventory),
+    listNative:async()=>{
+      const response=await native.once('inventory',{});
+      if(!Array.isArray(response?.items))return null;
+      const items=[];
+      for(const row of response.items){
+        if(!row || !['user','machine','machine32'].includes(row.scope)||
+           !['key','name','publisher','version','location','command','icon'].every(k=>typeof row[k]==='string')||
+           !['hidden','msi','hasChildren'].every(k=>typeof row[k]==='boolean')||
+           !Number.isSafeInteger(row.size)||row.size<0)return null;
+        const {scope,key,name,publisher,version,size,location,command,icon,msi,hasChildren,hidden}=row;
+        items.push({scope,key,name,publisher,version,size,location,command,icon,msi,hasChildren,hidden});
+      }
+      return items;
+    },
     processes:()=>native.once('processes',{}),
     active:async()=>{
       // Keep the service and process guard even when the native snapshot is incomplete.

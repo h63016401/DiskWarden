@@ -268,6 +268,7 @@ async function capture(language, theme, subdir) {
       [...document.querySelectorAll('#anProjects .chk')].slice(0,3).forEach(box=>box.click());
       $('btnProjRemove').click()`,'#confirm:not([hidden])');
     await run("$('cNo').click()");
+    if(version==='4.0.0-beta.2')await shot('update',`selectView('overview'); paintUpdate({current:'4.0.0-beta.1',latest:'${version}',newer:true,canInstall:true,phase:'available'})`,'#updateNow');
     win.destroy();
     return;
   }

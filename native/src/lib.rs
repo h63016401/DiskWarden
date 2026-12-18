@@ -1,7 +1,9 @@
 use serde_json::{json, Value};
 pub mod analysis;
 pub mod apps;
+pub mod cache_catalog;
 pub mod developer;
+pub mod inventory;
 pub mod review;
 pub mod scan;
 pub mod watch;
@@ -14,6 +16,10 @@ pub fn dispatch(req: &Value) -> Option<Value> {
         "directory" => scan::directory(req),
         "weights" => developer::weights(req),
         "docker" => developer::docker(req),
+        "inventory" => Some(match inventory::programs() {
+            Ok(items) => json!({"items":items}),
+            Err(reason) => json!({"error":reason}),
+        }),
         "processes" => apps::processes(),
         "leftovers" => apps::leftovers(req),
         "sample" => watch::sample(req),

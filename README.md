@@ -1,12 +1,12 @@
 # <img src="assets/icon.svg" width="44" height="44" alt=""> DiskWarden
 
-**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · **4.0 Beta 1 pre-release** · Windows x64
+**English** · [繁體中文](README.zh-TW.md)　|　**3.7.0 stable** · **4.0 Beta 2 pre-release** · Windows x64
 
 Find out where your disk space went. Review Docker and WSL disks, developer caches, Windows files and local AI storage in one desktop app. Uninstall programs and check the files they leave behind.
 
 **[Download 3.7.0 stable](https://github.com/h63016401/DiskWarden/releases/download/v3.7.0/DiskWarden-Setup-3.7.0.exe)** · [Release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v3.7.0) · [Cleanup help](#when-cleanup-stops-after-a-scan) · [Install and update](#install-and-update) · [Uninstall and leftovers](#uninstall-and-leftovers) · [AI storage](#ai-storage) · [Growth alerts](#activity-and-tray) · [Disk usage](#disk-usage)
 
-**[Download 4.0 Beta 1](https://github.com/h63016401/DiskWarden/releases/download/v4.0.0-beta.1/DiskWarden-Setup-4.0.0-beta.1.exe)** · [Pre-release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v4.0.0-beta.1) · [Side-by-side installation and safeguards](#try-the-40-beta)
+**[Download 4.0 Beta 2](https://github.com/h63016401/DiskWarden/releases/download/v4.0.0-beta.2/DiskWarden-Setup-4.0.0-beta.2.exe)** · [Pre-release notes and SHA-256](https://github.com/h63016401/DiskWarden/releases/tag/v4.0.0-beta.2) · [Side-by-side installation and safeguards](#try-the-40-beta)
 
 ![The 3.x overview shows a segmented bar for reclaimable space, a 30-day free space trend and four storage sources](docs/img/en/overview.png)
 
@@ -16,12 +16,29 @@ Upgrade directly from 3.3.1 to 3.7.0. The Windows installer includes the Rust he
 
 ## Try the 4.0 beta
 
-Install 4.0 Beta 1 manually alongside 3.7.0. The stable updater skips this pre-release. Verify the unsigned installer against the SHA-256 on the pre-release page. Both versions can access the same files, so avoid running cleanup in both at once. On 3.7.0, stop builds and back up hand-edited files before removing project outputs. New files inside a selected directory may otherwise be removed along with it.
+**Upgrading from Beta 1?** Choose **Settings → Check now → Update & restart**. Stable 3.7.0 skips this pre-release. Install the beta manually to try it alongside stable. Compare the unsigned installer against the SHA-256 on the release page. Avoid simultaneous cleanup in both apps.
+
+### What looks familiar?
+
+The full app retains the 3.7.0 sidebar, home screen, review dialogs and application icons. Settings adds **Open preview** and **Check 3.x data**. The Tauri preview opens a separate read-only window with a smaller toolbar.
+
+![Beta 1 offers the Beta 2 update above the existing home screen](docs/img/beta/en/update.png)
+
+### New in Beta 2
+
+- **Startup** overlaps a folder scan requested at launch with WebView2 initialization. Inactive lists are built on demand. Median time to the first chart with fresh profiles fell from 404 to 368 ms, still 21.3% slower than the equivalent Electron window. The target is a gap of at most 10%. [Measurements and limitations in Traditional Chinese](docs/roadmap/4.0-beta2.zh-TW.md)
+- **Cleanup** uses Rust for final identity checks and removal of reviewed files in Chrome, Edge, GPU, npm, Yarn, pip, uv, NuGet HTTP and Go build caches. Changed, linked, busy and unverifiable files stay in place. Rescan after an interruption. The app never replays an interrupted delete.
+- **Installed apps** uses the native Windows inventory first, with an independent registration check before removal. The full app can fall back to the previous reader if the native query fails.
+- **Tauri preview** adds cache sizes and file counts, plus app search by name or publisher and filters for running status and installation scope. Usage and Windows size estimates can differ from reclaimable space. Use the full app for cleanup and uninstall.
+
+![Read-only cache totals and measurement filters](docs/img/beta/en/caches.png)
+
+![App inventory with search, running status and example programs](docs/img/beta/en/applications.png)
 
 | Build | What to use it for | How to run it |
 | --- | --- | --- |
-| DiskWarden Beta 4.0.0-beta.1 | Full cleanup, application management, AI tools, Docker and WSL | Use `DiskWarden-Setup-4.0.0-beta.1.exe`. The Electron window uses the Rust engine. Settings and recovery storage are separate. Login startup is off by default. |
-| DiskWarden Preview 4.0.0-alpha.1 | Read-only Tauri 2 analysis, subtrees, duplicate matching and snapshot comparisons | Choose **Settings → Open preview** in the beta or extract the entire preview ZIP and run `diskwarden-preview.exe`. WebView2 is required. Snapshots last until exit. |
+| DiskWarden Beta 4.0.0-beta.2 | Full cleanup, application management, AI tools, Docker and WSL | Use `DiskWarden-Setup-4.0.0-beta.2.exe`. The Electron window uses the Rust engine. Settings and recovery storage are separate. Login startup is off by default. |
+| DiskWarden Preview 4.0.0-alpha.2 | Read-only Tauri 2 analysis, caches, apps, duplicates and snapshots | Choose **Settings → Open preview** in the beta or extract the entire preview ZIP and run `diskwarden-preview.exe`. WebView2 is required. Snapshots last until exit. |
 
 **Send to tray** releases the idle WebView. Click the tray icon to recreate the window with the current analysis and snapshots. The app keeps the window in memory during ongoing work or if the session is too large to suspend.
 
@@ -320,6 +337,8 @@ Switch between English and Traditional Chinese, choose a light or dark theme, or
 
 ## Build and test
 
+Run `npm run benchmark:startup` and `npm run benchmark:apps` for startup and inventory measurements. `npm run shoot -- --beta` captures sample screens in both languages.
+
 Install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/). On this branch, `npm run dist` builds the beta installer and the separate preview ZIP. Use `npm run preview:build` and `npm run preview:verify` to build and exercise only the WebView2 preview. Run `npm run benchmark:roadmap` for the duplicate and directory density benchmarks.
 
 `npm run benchmark:native` creates 4,096 temporary test files to compare background sampling, full measurement and both disk analyzers. The [4.0 evaluation (Traditional Chinese)](docs/roadmap/4.0-tauri.zh-TW.md) explains the results and migration criteria.
@@ -333,7 +352,7 @@ npm run verify:dist
 npm run verify:all
 ```
 
-The local build creates `dist/DiskWarden-Setup-4.0.0-beta.1.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers changes to cache files, diagnostic filtering, uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
+The local build creates `dist/DiskWarden-Setup-4.0.0-beta.2.exe` without publishing. `verify:dist` loads the packaged renderer in an isolated profile. `verify:all` covers changes to cache files, diagnostic filtering, uninstall flows, AI protections, updates, disk compaction, layout, translations, analysis and desktop interaction. Run `npm run verify:updates` separately to test downloads and validation with the final installation and restart intercepted. Use `npm run shoot` to regenerate the screenshots with sample data. This uses any available local icons for a fixed set of example apps. The actual app list, paths and sizes are never included.
 
 <details>
 <summary>Targeted checks and implementation notes</summary>

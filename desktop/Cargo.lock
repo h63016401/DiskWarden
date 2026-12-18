@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "diskwarden-preview"
-version = "4.0.0-alpha.1"
+version = "4.0.0-alpha.2"
 dependencies = [
  "diskwarden-native",
  "rfd",

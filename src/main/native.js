@@ -9,9 +9,9 @@ const binary='diskwarden-native.exe';
 const exe=__dirname.includes('app.asar'+path.sep)
   ? path.join(path.dirname(path.dirname(path.dirname(__dirname))),binary)
   : path.resolve(__dirname,'../../native/target/release',binary);
-function worker(cancel){
+function worker(cancel,mode='read'){
   if(process.platform!=='win32' || !fs.existsSync(exe)) return null;
-  const child=spawn(exe,[],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+  const child=spawn(exe,mode==='reviewed-cache'?['--reviewed-cache']:[],{windowsHide:true,stdio:['pipe','pipe','ignore']});
   let pending,buffer='',closed=false;
   function close(){
     if(closed) return;

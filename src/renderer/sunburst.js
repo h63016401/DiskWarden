@@ -35,6 +35,7 @@ function isLight() {
 function canvasColor() {
   if (typeof document === 'undefined' || !document.documentElement) return '#0b0c0f';
   if (typeof getComputedStyle !== 'function') return '#0b0c0f';
+  if (typeof window!=='undefined' && window.dw?.readOnly) return 'var(--canvas)';
   const v = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim();
   return v || '#0b0c0f';
 }

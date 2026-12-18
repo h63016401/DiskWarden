@@ -154,7 +154,8 @@ function createApps(io) {
   let batch=new Map();
   const now=io.now || Date.now;
   async function list() {
-    const [rows,paths]=await Promise.all([io.read(),io.processes?.().catch(()=>null)]);
+    const readList=async()=>await io.listNative?.().catch(()=>null)??io.read();
+    const [rows,paths]=await Promise.all([readList(),io.processes?.().catch(()=>null)]);
     const live=Array.isArray(paths)?paths.filter(p=>typeof p==='string' && path.isAbsolute(p)).map(norm):[];
     missing.clear();
     // Keep reviewed entries in this session so refreshing after an external

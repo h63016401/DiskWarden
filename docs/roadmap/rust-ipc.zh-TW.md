@@ -4,6 +4,8 @@
 
 4.0 Beta 保留此版 73 個介面名稱，另加 `profile:audit` 與 `preview:open`。`analyze:removeProjects` 已改為先檢閱、再使用一次性憑證。以下記錄 3.7.0 的基準。Tauri 預覽只提供[單獨授權的命令](../../desktop/capabilities/main.json)，未接管清理與解除安裝。
 
+Beta 2 加入 Tauri 唯讀 `inventory` 命令。只接受 `apps` 與 `cache`，不接收路徑或執行指令。快取寫入程式只連結到獨立的 Rust 輔助程式，Tauri 視窗沒有清理權限。
+
 ## 主視窗的 58 個請求
 
 | 功能 | 既有請求 | 遷移與驗收 |

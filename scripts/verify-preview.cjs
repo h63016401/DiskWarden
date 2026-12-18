@@ -39,7 +39,12 @@ async function check(){
     const exe=installed||packaged?path.resolve(folder,'resources/preview/diskwarden-preview.exe'):
       path.resolve('desktop/target/preview/diskwarden-preview.exe');
     if(installed)assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
-    const env={...process.env,WEBVIEW2_USER_DATA_FOLDER:path.join(root,'webdata'),
+    const local=path.join(root,'local');
+    for(const [dir,bytes] of [['D3DSCache',8192],['npm-cache',4096],['pip/cache',2048]]){
+      await fs.mkdir(path.join(local,dir),{recursive:true});
+      await fs.writeFile(path.join(local,dir,'cache.dat'),Buffer.alloc(bytes));
+    }
+    const env={...process.env,LOCALAPPDATA:local,WEBVIEW2_USER_DATA_FOLDER:path.join(root,'webdata'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+host.split(':')[1]+' --remote-debugging-address=127.0.0.1 --disable-gpu --disable-background-timer-throttling'};
     child=spawn(exe,['--verify-hidden','--verify-reopen','--open',fixture],{env,windowsHide:true,stdio:['ignore','ignore','inherit']});
     const started=Date.now();
@@ -78,7 +83,7 @@ async function check(){
     await send('Emulation.setDeviceMetricsOverride',{width:1100,height:750,deviceScaleFactor:1,mobile:false});
     const until=async expression=>{
       for(let i=0;i<100;i++){if(await ev(expression))return;await wait(90);}
-      console.error(await ev('document.body.innerText.slice(0,360)'));
+      console.error(await ev('document.title'));
       throw Error('Timed out waiting for '+expression);
     };
     await until("document.body?.dataset.ready==='true' && document.querySelector('.sun-seg')");
@@ -93,10 +98,53 @@ async function check(){
     assert.equal(await ev("typeof window.dw.trashFiles"),'undefined');
     assert.ok(await ev("invoke('tree',{revision:0,target:'unknown'}).then(()=>false,()=>true)"));
     assert.ok(await ev("invoke('clean',{ids:[]}).then(()=>false,()=>true)"));
-    assert.equal(await ev("document.querySelectorAll('#anProjects .chk').length"),0);
+    await ev("DWAnalyze.switchTab('projects');true");
+    assert.ok(await ev("document.querySelectorAll('#anProjects .an-row').length===1 && !document.querySelector('#anProjects .chk')"));
+    await ev("DWAnalyze.switchTab('folders');true");
     // Publish only synthetic fixture names, independent of the OS profile.
     await ev("document.querySelectorAll('#anRecentChips .chip').forEach(el=>el.textContent='Example');true");
     await shot('analysis');
+    assert.ok(await ev("invoke('inventory',{kind:'other'}).then(()=>false,()=>true)"));
+    await ev("$('cacheList').click();true");
+    await until("$('inventory').open && !listState.pending && listState.rows.length===3");
+    assert.equal(await ev("listState.rows.reduce((n,r)=>n+r.bytes,0)"),14336);
+    assert.ok(await ev("listState.rows.every(r=>Object.keys(r).sort().join(',')==='bytes,files,id,partial')"));
+    await until("document.querySelector('#inventoryRows img')?.naturalWidth>0");
+    await shot('caches');
+    await ev("$('filterList').value='npm'; $('filterList').dispatchEvent(new Event('input'));true");
+    assert.equal(await ev("document.querySelectorAll('.inv-item').length"),1);
+    await ev("$('dismissList').click();true");
+    await wait(120);
+    await ev("$('appList').click();true");
+    await until("$('inventory').open && !listState.pending && listState.rows.length>0");
+    assert.ok(await ev("listState.rows.every(r=>Object.keys(r).sort().join(',')==='name,publisher,running,scope,size,version')"));
+    // Replace local inventory with fabricated examples before taking any screenshot.
+    const showExamples=()=>ev(`listState.rows=['Orbit Studio','Frame Forge','Atlas Notes','Lumen Player','Sprout Editor'].map((name,i)=>({
+      name,scope:i%2?'machine':'user',publisher:['Orbit','Frame','Atlas','Lumen','Sprout'][i]+' Labs',
+      size:[3.5,2.7,1.2,0.8,0.3][i]*1073741824,running:i===0||i===3,version:'2.'+(6-i)+'.1'
+    })); renderInventory(listState.rows);true`);
+    await showExamples();
+    await until("document.querySelector('#inventoryRows img')?.naturalWidth>0");
+    await shot('applications');
+    assert.ok(await ev("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.toolbar').scrollWidth<=innerWidth"));
+    await ev("$('filterScope').value='running';$('filterScope').dispatchEvent(new Event('change'));true");
+    assert.equal(await ev("document.querySelectorAll('.inv-item').length"),2);
+    await ev("$('dismissList').click();true");
+    await wait(150);
+    await ev("$('language').click();$('appList').click();true");
+    await until("$('inventory').open && !listState.pending");
+    await showExamples();
+    await shot('applications-en');
+    await ev("$('dismissList').click();true");await wait(120);
+    await ev("$('cacheList').click();true");
+    await until("$('inventory').open && !listState.pending && listState.rows.length===3");
+    await shot('caches-en');
+    await send('Emulation.setDeviceMetricsOverride',{width:950,height:640,deviceScaleFactor:1,mobile:false});
+    assert.ok(await ev("document.querySelector('.toolbar').scrollWidth<=innerWidth"));
+    await send('Emulation.setDeviceMetricsOverride',{width:1100,height:750,deviceScaleFactor:1,mobile:false});
+    await ev("$('dismissList').click();$('language').click();true");
+    await wait(150);
+    console.log('Native cache and application summaries, closed command set, search and scope filter OK');
     await ev("$('mapTree').click();DWAnalyze.switchTab('dupes');$('btnFindDupes').click();true");
     await until("document.querySelectorAll('.an-dup-group').length===1 && document.querySelector('rect.sun-seg')");
     assert.equal(await ev("document.querySelectorAll('#anDupes .chk').length"),0);

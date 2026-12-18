@@ -184,7 +184,11 @@
   function applyFocus(node) {
     A.focus = node;
     A.trail = trailTo(node);
-    snapshotControls();
+    if(window.dw.readOnly && A.tab!=='changes'){
+      $('scanNotice').textContent=indicators(node);
+      clearTimeout(A.snapshotTimer);
+      A.snapshotTimer=setTimeout(snapshotControls,80);
+    }else snapshotControls();
     paintChart();
     paintFolders();
   }
@@ -582,7 +586,7 @@
 
   async function runScan(root,{branch=false,recall=false}={}) {
     if (!root || A.running) return;
-    const scroller=$('anPane-folders'),scroll=scroller.scrollTop;
+    const scroller=$('anPane-folders'),scroll=branch?scroller.scrollTop:0;
     const parentTrail=branch?[...A.parents,...A.trail.slice(0,-1).map(n=>({path:n.path,name:n.name}))]:[];
     $('batchRows').replaceChildren();$('anBatches').hidden=true;
     A.picked.clear();
@@ -630,8 +634,8 @@
     $('anGrid').hidden = false;
     $('anTotal').textContent = bytes(A.tree.size);
     $('anSub').textContent = t('an.summary', {
-      files: res.stats.files.toLocaleString(),
-      dirs: res.stats.dirs.toLocaleString(),
+      files: res.stats.files<1000?String(res.stats.files):res.stats.files.toLocaleString(),
+      dirs: res.stats.dirs<1000?String(res.stats.dirs):res.stats.dirs.toLocaleString(),
       s: (res.stats.ms / 1000).toFixed(1),
     });
     if (res.recentRoots) paintRecent(res.recentRoots);
@@ -645,12 +649,23 @@
     focusNode(A.tree);
     if(A.saved) $('anSub').textContent=t('snap.saved');
     if(A.physical) await refreshDiff();
-    scroller.scrollTop=branch?scroll:0;
-    paintFiles();
-    paintTypes();
-    paintProjects();
-    paintChanges();
-    paintDupes();
+    if(branch || !window.dw.readOnly)scroller.scrollTop=scroll;
+    if(window.dw.readOnly){
+      // Avoid creating hundreds of off-screen rows while the chart opens.
+      // The active pane is always current, including keyboard navigation.
+      paintActivePane();
+    }else{
+      paintFiles();
+      paintTypes();
+      paintProjects();
+      paintChanges();
+      paintDupes();
+    }
+  }
+
+  function paintActivePane(){
+    const fn={files:paintFiles,types:paintTypes,projects:paintProjects,changes:paintChanges,dupes:paintDupes}[A.tab];
+    if(fn)fn();
   }
 
   // ------------------------------------------------------------- trend --
@@ -661,6 +676,10 @@
 
   function switchTab(name) {
     A.tab = name;
+    if(A.tree&&window.dw.readOnly){
+      if(name==='changes'){clearTimeout(A.snapshotTimer);snapshotControls();}
+      paintActivePane();
+    }
     document.querySelectorAll('.an-tab').forEach((x) => x.classList.toggle('on', x.dataset.antab === name));
     document.querySelectorAll('.an-pane').forEach((p) => {
       p.classList.toggle('on', p.id === `anPane-${name}`);

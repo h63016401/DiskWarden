@@ -27,6 +27,33 @@ struct Session {
     job: Option<Arc<Control>>,
     revision: u64,
     ui: Option<String>,
+    boot: Option<BootScan>,
+}
+struct BootScan {
+    root: String,
+    job: Arc<Control>,
+    task: std::thread::JoinHandle<Answer<(Report, u64)>>,
+    events: Arc<Mutex<Option<Channel<Value>>>>,
+}
+impl BootScan {
+    fn launch(root: String) -> Option<Self> {
+        let job = Arc::new(Control::default());
+        let events = Arc::new(Mutex::new(None::<Channel<Value>>));
+        let worker = job.clone();
+        let stream = events.clone();
+        let input = root.clone();
+        let task = std::thread::Builder::new()
+            .name("initial-analysis".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || run_scan(input, worker, &stream))
+            .ok()?;
+        Some(Self {
+            root,
+            job,
+            task,
+            events,
+        })
+    }
 }
 type Shared = Arc<Mutex<Session>>;
 type Answer<T> = Result<T, String>;
@@ -98,8 +125,26 @@ fn ready(window: WebviewWindow) -> Answer<()> {
 }
 #[tauri::command]
 fn initial(state: State<Shared>) -> Value {
-    let mut session = state.lock().unwrap();
-    json!({"ui":session.ui.take(),"path":session.opened.take(),"last":session.report.as_ref().map(|r|snapshot(r,0,session.revision))})
+    take_initial(&mut state.lock().unwrap())
+}
+fn take_initial(s: &mut Session) -> Value {
+    let mut elapsed = 0;
+    if s.boot.as_ref().is_some_and(|b| b.task.is_finished()) {
+        let boot = s.boot.take().unwrap();
+        match boot.task.join() {
+            Ok(Ok((data, ms))) => {
+                s.opened = None;
+                s.revision += 1;
+                s.report = Some(Arc::new(data));
+                elapsed = ms;
+            }
+            _ => {
+                s.opened = None;
+                return json!({"failed":true});
+            }
+        }
+    }
+    json!({"ui":s.ui.take(),"path":s.opened.take(),"last":s.report.as_ref().map(|r|snapshot(r,elapsed,s.revision))})
 }
 #[tauri::command]
 async fn choose(state: State<'_, Shared>) -> Answer<Option<String>> {
@@ -111,6 +156,73 @@ async fn choose(state: State<'_, Shared>) -> Answer<Option<String>> {
     }
     state.lock().unwrap().roots.insert(dir.clone());
     Ok(Some(dir))
+}
+// Only project the fields the read-only list needs. The WebView never
+// receives registry keys, uninstall commands, executable paths or icons.
+fn installed_programs() -> Answer<Value> {
+    use diskwarden_native::{apps, inventory};
+    let live = apps::processes().unwrap_or_else(|| json!([]));
+    let images: Vec<String> = live
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .map(str::to_lowercase)
+        .collect();
+    let mut rows = Vec::new();
+    for p in inventory::programs()? {
+        let name = p.name.trim();
+        if p.hidden || name.is_empty() || p.command.is_empty() {
+            continue;
+        }
+        let lower = name.to_lowercase();
+        if [
+            "diskwarden",
+            "hotfix",
+            "redistributable",
+            "webview2 runtime",
+            "windows sdk",
+            "windows driver",
+            "windows update",
+            ".net core",
+            ".net runtime",
+            "security update",
+        ]
+        .iter()
+        .any(|term| lower.contains(term))
+        {
+            continue;
+        }
+        let dir = p.location.trim_matches('"').trim_end_matches('\\');
+        let running = scan::local(dir).is_some()
+            && dir.len() > 3
+            && images
+                .iter()
+                .any(|image| image.starts_with(&(dir.to_lowercase() + "\\")));
+        rows.push(json!({"name":name,"version":p.version,"publisher":p.publisher,"size":p.size,"scope":p.scope,"running":running}));
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r["size"].as_u64()));
+    Ok(Value::Array(rows))
+}
+#[tauri::command]
+async fn inventory(kind: String) -> Answer<Value> {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    if BUSY.swap(true, Ordering::Acquire) {
+        return Err("busy".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || match kind.as_str() {
+        "apps" => installed_programs(),
+        "cache" => {
+            let base = std::env::var_os("LOCALAPPDATA").ok_or("local")?;
+            diskwarden_native::cache_catalog::usage(Path::new(&base))
+                .ok_or_else(|| "measurement".into())
+        }
+        _ => Err("scope".into()),
+    })
+    .await;
+    BUSY.store(false, Ordering::Release);
+    result.map_err(|_| "worker")?
 }
 #[tauri::command]
 fn drives(state: State<Shared>) -> Vec<String> {
@@ -140,12 +252,41 @@ fn control(state: State<Shared>, action: String) -> bool {
     }
     false
 }
+// A folder supplied at launch is an explicit read request. Start it in
+// parallel with WebView creation, and hand off the same job if still busy.
+fn run_scan(
+    root: String,
+    worker: Arc<Control>,
+    events: &Mutex<Option<Channel<Value>>>,
+) -> Answer<(Report, u64)> {
+    let started = Instant::now();
+    if !authorize(&root) {
+        return Err("protected".into());
+    }
+    let p = Path::new(&root);
+    let serial = volume(&root).ok_or("volume")?;
+    let before = std::fs::canonicalize(p).map_err(|_| "unavailable")?;
+    let data = analysis::analyze(&root, 200, &worker, &mut |event| {
+        if let Some(sender) = events.lock().unwrap().as_ref() {
+            if sender.send(event).is_err() {
+                worker.cancel();
+            }
+        }
+    })?;
+    if data.root.unreadable
+        || volume(&root) != Some(serial)
+        || !authorize(&root)
+        || std::fs::canonicalize(p).map_err(|_| "unavailable")? != before
+    {
+        return Err("changed".into());
+    }
+    Ok((data, started.elapsed().as_millis() as u64))
+}
+
 #[tauri::command]
 async fn start(state: State<'_, Shared>, root: String, progress: Channel<Value>) -> Answer<Value> {
-    let shared = state.inner().clone();
-    let job = Arc::new(Control::default());
-    {
-        let mut session = shared.lock().unwrap();
+    let (job, boot) = {
+        let mut session = state.lock().unwrap();
         if session.job.is_some() {
             return Err("busy".into());
         }
@@ -158,44 +299,33 @@ async fn start(state: State<'_, Shared>, root: String, progress: Channel<Value>)
         {
             return Err("protected".into());
         }
+        if session.boot.as_ref().is_some_and(|b| b.root != root) {
+            return Err("busy".into());
+        }
+        let boot = session.boot.take();
+        let job = boot.as_ref().map(|b| b.job.clone()).unwrap_or_default();
         session.job = Some(job.clone());
-    }
-    let started = Instant::now();
+        (job, boot)
+    };
     let worker = job.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        let p = Path::new(&root);
-        let serial = volume(&root).ok_or("volume")?;
-        let before = std::fs::canonicalize(p).map_err(|_| "unavailable")?;
-        let data = analysis::analyze(&root, 200, &worker, &mut |event| {
-            if progress.send(event).is_err() {
-                worker.cancel();
-            }
-        })?;
-        if volume(&root) != Some(serial)
-            || !authorize(&root)
-            || std::fs::canonicalize(p).map_err(|_| "unavailable")? != before
-        {
-            return Err("changed");
+        if let Some(b) = boot {
+            *b.events.lock().unwrap() = Some(progress);
+            b.task.join().map_err(|_| "worker")?
+        } else {
+            run_scan(root, worker, &Mutex::new(Some(progress)))
         }
-        Ok(data)
     })
     .await;
-    let mut session = shared.lock().unwrap();
+    let mut session = state.lock().unwrap();
     session.job = None;
     if job.cancelled() {
         return Ok(json!({"ok":false,"cancelled":true}));
     }
-    let data = outcome.map_err(|_| "worker")??;
-    if data.root.unreadable {
-        return Err("unavailable".into());
-    }
+    let (data, elapsed) = outcome.map_err(|_| "worker")??;
     session.roots.insert(data.root.path.clone());
     session.revision += 1;
-    let reply = snapshot(
-        &data,
-        started.elapsed().as_millis() as u64,
-        session.revision,
-    );
+    let reply = snapshot(&data, elapsed, session.revision);
     session.report = Some(Arc::new(data));
     Ok(reply)
 }
@@ -331,6 +461,49 @@ async fn to_tray(window: WebviewWindow, state: State<'_, Shared>, ui: String) ->
     }
     Ok(())
 }
+// Only the local initial document can receive a completed report. Encode
+// it as inert text, never executable JavaScript or a URL. Large sessions
+// and in-flight scans continue through the regular commands.
+fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let state = app.state::<Shared>().inner().clone();
+    tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+        .on_web_resource_request(move |request, response| {
+            if !matches!(request.uri().path(), "/" | "/index.html")
+                || !response.status().is_success()
+            {
+                return;
+            }
+            let Ok(html) = std::str::from_utf8(response.body()) else {
+                return;
+            };
+            let marker = "DW_INITIAL_STATE";
+            if !html.contains(marker) {
+                return;
+            }
+            let mut s = state.lock().unwrap();
+            if s.ui.is_some()
+                || s.report.is_some()
+                || s.boot.as_ref().is_some_and(|b| !b.task.is_finished())
+            {
+                return;
+            }
+            let json = take_initial(&mut s).to_string();
+            if json.len() > 262144 {
+                return;
+            }
+            let text = json
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let markup = html.replacen(marker, &text, 1);
+            *response.body_mut() = std::borrow::Cow::Owned(markup.into_bytes());
+            response.headers_mut().remove("Content-Length");
+            response
+                .headers_mut()
+                .insert("Cache-Control", "no-store".parse().unwrap());
+        })
+        .build()
+}
 fn reopen(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -339,10 +512,7 @@ fn reopen(app: &AppHandle) {
     } else {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move {
-            let cfg = &handle.config().app.windows[0];
-            if let Ok(builder) = tauri::WebviewWindowBuilder::from_config(&handle, cfg) {
-                let _ = builder.build();
-            }
+            let _ = build_window(&handle);
         });
     }
 }
@@ -352,12 +522,14 @@ fn main() {
     if let Some(arg) = std::env::args().skip_while(|x| x != "--open").nth(1) {
         if authorize(&arg) && Path::new(&arg).is_dir() {
             session.roots.insert(arg.clone());
+            session.boot = BootScan::launch(arg.clone());
             session.opened = Some(arg);
         }
     }
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(session)))
         .setup(|app| {
+            build_window(app.handle())?;
             let open = MenuItem::with_id(app, "open", "DiskWarden Preview", true, None::<&str>)?;
             let close = MenuItem::with_id(app, "quit", "結束 / Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &close])?;
@@ -385,7 +557,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            choose, drives, start, control, tree, duplicates, initial, reveal, ready, to_tray
+            inventory, choose, drives, start, control, tree, duplicates, initial, reveal, ready,
+            to_tray
         ])
         .build(tauri::generate_context!())
         .expect("DiskWarden preview")

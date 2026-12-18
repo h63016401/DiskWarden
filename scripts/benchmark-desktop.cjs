@@ -45,6 +45,7 @@ async function launch(root,kind,round){
     if(page)break;
     await wait(20);
   }
+  const pageMs=Math.round(performance.now()-begin);
   assert.ok(page,kind+' failed to start');
   assert.equal(new URL(page.webSocketDebuggerUrl).host,host);
   const ws=new WebSocket(page.webSocketDebuggerUrl);
@@ -66,6 +67,10 @@ async function launch(root,kind,round){
     }
     assert.ok(ready,kind+': '+await ev('document.body.innerText.slice(0,280)'));
     session.startMs=Math.round(performance.now()-begin);session.total=ready;
+    if(process.env.DW_TIMING) {
+      const perf=await ev(`(()=>{const nav=performance.getEntriesByType('navigation')[0];const r=n=>Math.round(n);return {ttfb:r(nav.responseStart),dom:r(nav.domContentLoadedEventEnd),load:r(nav.loadEventEnd),total:r(performance.now()),milestones:performance.getEntriesByType('mark').map(e=>[e.name,r(e.startTime)]),resources:performance.getEntriesByType('resource').map(e=>[e.name.split('/').pop(),r(e.startTime),r(e.responseEnd)])}})()`);
+      console.log(JSON.stringify({kind,round,pageMs,ready:session.startMs,...perf}));
+    }
     if(!startup)await ev("setTimeout(()=>document.getElementById('minimize').click(),50);true");
   }finally{ws.terminate();}
   console.log('Ready',kind,round,session.startMs,session.total);
